@@ -1,0 +1,23 @@
+name: akilli_kan_bagisi
+description: Yapay Zeka Destekli Akıllı Kan Bağışı Uygulaması
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: 2.6.1
+  dio: 5.7.0
+  geolocator: 13.0.1
+  flutter_map: 7.0.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
