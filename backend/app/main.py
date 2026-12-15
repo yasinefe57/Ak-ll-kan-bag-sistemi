@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.api.v1.requests import router as requests_router
 from app.routers.matches import router as matches_router
 
 app = FastAPI(
@@ -8,6 +9,7 @@ app = FastAPI(
     description="Yapay Zeka Destekli Akıllı Kan Bağışı Uygulaması Backend API",
 )
 
+app.include_router(requests_router)
 app.include_router(matches_router)
 
 
