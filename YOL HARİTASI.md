@@ -1,4 +1,28 @@
-Bu yol haritası, **Yapay Zeka Destekli Akıllı Kan Bağışı Uygulaması** projesinin sıfırdan canlı ortama kadar olan tüm geliştirme sürecini kapsamaktadır. Bağlam şişmesini (context bloat) önlemek ve yapay zeka destekli geliştirmeyi modüler tutmak amacıyla **10 ayrı token dostu faz dosyasına (`faz-0.md` — `faz-9.md`)** bölünmüştür.
+Bu yol haritası, **Yapay Zeka Destekli Akıllı Kan Bağışı Uygulaması** projesinin sıfırdan canlı ortama kadar olan tüm geliştirme sürecini kapsamaktadır. Bağlam şişmesini (context bloat) önlemek ve yapay zeka destekli geliştirmeyi modüler tutmak amacıyla **11 ayrı token dostu faz dosyasına (`faz-0.md` — `faz-10.md`)** bölünmüştür.
+
+---
+
+## Proje Geliştirme İlkeleri
+
+Projenin tüm fazlarında `.agent/rules/` (`01-guvenlik.md`, `02-performans-hiz.md`, `03-kullanici-deneyimi-ux.md`, `04-frontend-tasarim.md`) ve `GEMINI.md` dosyalarında tanımlanan aşağıdaki 4 temel ilke kesin ve ölçülebilir standartlarla uygulanır:
+
+1. **(i) Güvenlik (KVKK ve Sistem Güvenliği):**
+   * **KVKK Veri Minimizasyonu:** Bağışçının açık telefon numarası ve açık adresi, bağışçı talebi onaylayana kadar API yanıtlarında ve arayüzde kesinlikle gizli tutulur.
+   * **Kimlik Doğrulama ve Yetkilendirme (RBAC):** Parolalar asla düz metin tutulmaz; `bcrypt` (`passlib`) ile hashlenir. Kişisel sağlık verileri ve anlık GPS koordinatları Rol Tabanlı Erişim Kontrolü (`donor`, `hospital`, `admin`) ile korunur.
+   * **API Rate-Limiting ve Girdi Doğrulama:** Auth, acil talep ve bildirim uç noktalarında hız sınırlaması uygulanır; tüm API'lerde `Pydantic` ile katı girdi doğrulaması (Input Validation) yapılır.
+   * **Gizli Anahtar Yönetimi:** DB şifreleri, JWT secret ve Firebase anahtarları yalnızca `.env` dosyasında saklanır.
+2. **(ii) Performans ve Hız:**
+   * **Düşük Gecikmeli Bildirimler:** Acil kan bildirimleri asenkron arka plan kuyruğu / push notification (FCM) ile ana isteği bloklamadan iletilir.
+   * **Veritabanı İndeksleme ve Uzamsal Sorgu:** Konum, kan grubu, uygunluk ve durum sütunları indekslenir; acil aramalarda Bounding-Box ön filtrelemesi + Haversine formülü kullanılır.
+   * **Hafif Payload, Önbellekleme ve Re-render Önleme:** Backend'de `async/await` ve sayfalama (pagination) uygulanır; mobilde yerel önbellekleme ve Riverpod `select` ile gereksiz yeniden render önlenir.
+3. **(iii) Kullanıcı Deneyimi (UX):**
+   * **2-3 Adım Kuralı:** Acil kan talebi oluşturma ve bağış onaylama akışları en fazla 2-3 adımda tamamlanır.
+   * **Anlaşılır Geri Bildirim:** Teknik hata kodları yerine sade, yönlendirici Türkçe hata/başarı mesajları sunulur.
+   * **Yükleme ve Boş Durumlar:** Veri yüklenirken `Skeleton Screen` (iskelet ekran) ve boş durumlar için bilgilendirici `Empty State` kartları eksiksiz tasarlanır.
+4. **(iv) Front-End Tasarım Kalitesi:**
+   * **Tutarlı Tasarım Sistemi:** Renk paleti (`#D32F2F` Acil Kırmızı, `#1E293B` Koyu Lacivert, `#F8FAFC` Yumuşak Arka Plan), tipografi ölçeği ve 8px grid boşluk standartları merkezi tema üzerinden yönetilir.
+   * **Responsive ve Erişilebilirlik:** Tüm mobil ekran boyutlarına tam uyumluluk, WCAG AA (>= 4.5:1) kontrast ve en az `48x48 dp` dokunma alanı standartları sağlanır.
+   * **Modüler Bileşen Mimarisi:** Temiz, tekrar kullanılabilir ve iş mantığından ayrılmış Flutter widget yapısı kurulur.
 
 ---
 
@@ -20,30 +44,7 @@ Projede kararlılık ve uyumluluk sağlamak amacıyla aşağıdaki teknoloji ve 
 
 ---
 
-## 2. Zorunlu Geliştirme İlkeleri (AI Kural Standartları)
-
-`.cursor/rules/proje-kurallari.mdc` (ve `.windsurfrules`) dosyasında tanımlanan ve her fazda uygulanması zorunlu olan 4 temel ilke:
-
-1. **(i) Güvenlik (Security First):**
-   * Parolalar asla düz metin tutulmaz; `bcrypt` ile hashlenir.
-   * Kişisel sağlık verileri (kan grubu, hastalık geçmişi) ve anlık GPS koordinatları Rol Tabanlı Erişim Kontrolü (RBAC) ile korunur.
-   * Tüm API uç noktalarında `Pydantic` ile katı veri doğrulaması (Input Validation) uygulanır ve gizli anahtarlar yalnızca `.env` dosyasında saklanır.
-2. **(ii) Performans ve Hız (Performance & Speed):**
-   * Backend tarafında tüm G/Ç (I/O) işlemleri `async/await` ile bloklamadan çalışır.
-   * Acil kan aramalarında tüm veritabanını taramak yerine Haversine formülü ve Bounding-Box uzamsal filtrelemesi kullanılır.
-   * Uygulama tarafında yerel önbellekleme (caching) ve sayfalama (pagination) uygulanır.
-3. **(iii) Kullanıcı Deneyimi (UX):**
-   * **3 Adım Kuralı:** Kan ihtiyacı olan kullanıcı veya kurum en fazla 3 dokunuş/tıklama ile acil çağrı başlatabilir.
-   * Tıbbi bekleme süresi (erkeklerde 90 gün, kadınlarda 120 gün) dolmayan bağışçılara gereksiz bildirim gönderilmez.
-   * Hata bildirimleri teknik kodlar yerine sade, yönlendirici Türkçe mesajlarla sunulur.
-4. **(iv) Front-End Tasarım Kalitesi:**
-   * Tıbbi güven ve aciliyet hissi veren erişilebilir renk paleti (`#D32F2F` Acil Kırmızı, `#1E293B` Koyu Lacivert, `#F8FAFC` Yumuşak Arka Plan) kullanılır.
-   * Veri yükleme süreçlerinde `Skeleton Screen` (iskelet ekran) ve boş durumlar için bilgilendirici kartlar yer alır.
-   * Farklı ekran boyutlarına tam uyumlu (Responsive) arayüz bileşenleri inşa edilir.
-
----
-
-## 3. Token Dostu Faz Mimarisi ve Klasör Yapısı
+## 2. Token Dostu Faz Mimarisi ve Klasör Yapısı
 
 Her bir faz, yapay zeka asistanında ayrı bir sohbet oturumunda çalıştırılmak üzere bağımsız `.md` dosyalarına ayrılmıştır:
 
@@ -59,4 +60,5 @@ docs/roadmap/
 ├── faz-6.md         <-- Flutter Uygulama İskeleti, Tema Sistemi ve Auth Ekranları
 ├── faz-7.md         <-- Canlı Harita ve 3 Adımda Acil Kan Talebi Arayüzü
 ├── faz-8.md         <-- Bağışçı Paneli, Rozet Sistemi ve Bildirim Merkezi
-└── faz-9.md         <-- Uçtan Uca (E2E) Testler, Optimizasyon ve Final Sürüm
+├── faz-9.md         <-- Uçtan Uca (E2E) Testler, Optimizasyon ve Final Sürüm
+└── faz-10.md        <-- CI/CD, İzleme (Monitoring) ve Canlı Ortam Operasyonları
