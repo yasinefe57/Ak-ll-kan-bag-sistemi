@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import math
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from app.services.ai_matcher import AIDonorMatcher, DonorCandidate
+from app.services.geo import filter_by_bounding_box_and_radius
+
+router = APIRouter(prefix="/requests", tags=["Eşleştirme"])
+_matcher = AIDonorMatcher()
+
+# Kan grubu uyumluluk haritası (alıcı -> uyumlu bağışçı grupları)
+BLOOD_COMPATIBILITY: dict[str, set[str]] = {
+    "0-": {"0-"},
+    "0+": {"0-", "0+"},
+    "A-": {"0-", "A-"},
+    "A+": {"0-", "0+", "A-", "A+"},
+    "B-": {"0-", "B-"},
+    "B+": {"0-", "0+", "B-", "B+"},
+    "AB-": {"0-", "A-", "B-", "AB-"},
+    "AB+": {"0-", "0+", "A-", "A+", "B-", "B+", "AB-", "AB+"},
+}
+
+
+class DonorRecord(BaseModel):
+    """Dahili bağışçı kaydı (KVKK gereği açık telefon/adres dışarıya verilmez)."""
+
+    donor_id: int
+    display_name: str
+    blood_type: str
+    latitude: float
+    longitude: float
+    days_since_last_donation: int
+    response_rate: float
+    is_available: bool = True
+    phone_number: str = Field(default="+905550000000", exclude=True)
+    address: str = Field(default="Gizli Adres", exclude=True)
+
+
+class BloodRequestRecord(BaseModel):
+    request_id: int
+    blood_type: str
+    urgency: str
+    latitude: float
+    longitude: float
+    hospital_name: str
+
+
+class DonorMatchItem(BaseModel):
+    """Mobil kart bileşenleri için hafif ve KVKK uyumlu eşleşme öğesi."""
+
+    donor_id: int
+    display_name: str
+    blood_type: str
+    distance_km: float
+    distance_label: str
+    match_score: float
+    score_label: str
+
+
+class EmptyStateInfo(BaseModel):
+    title: str
+    message: str
+    suggested_radius_km: float
+
+
+class PaginatedMatchesResponse(BaseModel):
+    request_id: int
+    blood_type: str
+    urgency: str
+    radius_km: float
+    page: int
+    page_size: int
+    total_matches: int
+    total_pages: int
+    items: list[DonorMatchItem]
+    empty_state: Optional[EmptyStateInfo] = None
+
+
+# Örnek bellek içi veri deposu (gerçek DB oturumuyla değiştirilebilir)
+SAMPLE_REQUESTS: dict[int, BloodRequestRecord] = {
+    1: BloodRequestRecord(
+        request_id=1,
+        blood_type="A+",
+        urgency="critical",
+        latitude=41.0082,
+        longitude=28.9784,
+        hospital_name="İstanbul Eğitim ve Araştırma Hastanesi",
+    ),
+    2: BloodRequestRecord(
+        request_id=2,
+        blood_type="0-",
+        urgency="high",
+        latitude=39.9334,
+        longitude=32.8597,
+        hospital_name="Ankara Şehir Hastanesi",
+    ),
+}
+
+SAMPLE_DONORS: list[DonorRecord] = [
+    DonorRecord(
+        donor_id=101,
+        display_name="Bağışçı #101",
+        blood_type="A+",
+        latitude=41.0150,
+        longitude=28.9850,
+        days_since_last_donation=140,
+        response_rate=0.95,
+    ),
+    DonorRecord(
+        donor_id=102,
+        display_name="Bağışçı #102",
+        blood_type="0-",
+        latitude=41.0320,
+        longitude=29.0100,
+        days_since_last_donation=110,
+        response_rate=0.88,
+    ),
+    DonorRecord(
+        donor_id=103,
+        display_name="Bağışçı #103",
+        blood_type="A-",
+        latitude=41.0900,
+        longitude=29.0600,
+        days_since_last_donation=200,
+        response_rate=0.60,
+    ),
+    DonorRecord(
+        donor_id=104,
+        display_name="Bağışçı #104",
+        blood_type="A+",
+        latitude=41.0100,
+        longitude=28.9800,
+        days_since_last_donation=45,  # 90 günden az -> tıbbi olarak uygun değil
+        response_rate=0.99,
+    ),
+    DonorRecord(
+        donor_id=105,
+        display_name="Bağışçı #105",
+        blood_type="B+",  # A+ ile uyumsuz
+        latitude=41.0120,
+        longitude=28.9790,
+        days_since_last_donation=150,
+        response_rate=0.92,
+    ),
+]
+
+
+@router.get("/{request_id}/matches", response_model=PaginatedMatchesResponse)
+async def get_request_matches(
+    request_id: int,
+    radius_km: float = Query(default=15.0, ge=1.0, le=100.0),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=50),
+) -> PaginatedMatchesResponse:
+    """
+    Acil kan talebi için Bounding-Box + Haversine ile yakın bağışçıları filtreler,
+    Scikit-learn tabanlı AI skorlama ile sıralar ve sayfalı olarak döndürür.
+    """
+    req = SAMPLE_REQUESTS.get(request_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail="Kan talebi bulunamadı.")
+
+    compatible_groups = BLOOD_COMPATIBILITY.get(req.blood_type, {req.blood_type})
+    blood_filtered = [d for d in SAMPLE_DONORS if d.blood_type in compatible_groups]
+
+    nearby = filter_by_bounding_box_and_radius(
+        items=blood_filtered,
+        center_lat=req.latitude,
+        center_lon=req.longitude,
+        radius_km=radius_km,
+        get_coords=lambda d: (d.latitude, d.longitude),
+    )
+
+    candidates = [
+        DonorCandidate(
+            donor_id=donor.donor_id,
+            display_name=donor.display_name,
+            blood_type=donor.blood_type,
+            distance_km=distance_km,
+            days_since_last_donation=donor.days_since_last_donation,
+            response_rate=donor.response_rate,
+            is_available=donor.is_available,
+        )
+        for donor, distance_km in nearby
+    ]
+
+    scored = _matcher.score_candidates(candidates, urgency=req.urgency)
+    total_matches = len(scored)
+    total_pages = math.ceil(total_matches / page_size) if total_matches > 0 else 0
+
+    start = (page - 1) * page_size
+    end = start + page_size
+    page_items = [
+        DonorMatchItem(
+            donor_id=m.donor_id,
+            display_name=m.display_name,
+            blood_type=m.blood_type,
+            distance_km=m.distance_km,
+            distance_label=f"{m.distance_km:.1f} km",
+            match_score=m.match_score,
+            score_label=f"%{round(m.match_score)} Uygun",
+        )
+        for m in scored[start:end]
+    ]
+
+    empty_state = None
+    if total_matches == 0:
+        suggested = min(100.0, round(radius_km * 2.0, 1))
+        empty_state = EmptyStateInfo(
+            title="Yakınınızda uygun bağışçı bulunamadı",
+            message=(
+                f"{radius_km:.0f} km yarıçapında uygun bağışçı bulunamadı. "
+                f"Arama yarıçapını {suggested:.0f} km'ye genişletmeyi deneyebilirsiniz."
+            ),
+            suggested_radius_km=suggested,
+        )
+
+    return PaginatedMatchesResponse(
+        request_id=req.request_id,
+        blood_type=req.blood_type,
+        urgency=req.urgency,
+        radius_km=radius_km,
+        page=page,
+        page_size=page_size,
+        total_matches=total_matches,
+        total_pages=total_pages,
+        items=page_items,
+        empty_state=empty_state,
+    )
