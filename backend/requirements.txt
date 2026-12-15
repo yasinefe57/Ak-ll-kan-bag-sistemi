@@ -2,6 +2,9 @@ fastapi==0.115.0
 uvicorn==0.32.0
 sqlalchemy==2.0.35
 alembic==1.13.3
+aiomysql==0.3.2
+cryptography==51.0.1
+aiosqlite==0.22.1
 pyjwt==2.9.0
 passlib[bcrypt]==1.7.4
 scikit-learn==1.5.2
