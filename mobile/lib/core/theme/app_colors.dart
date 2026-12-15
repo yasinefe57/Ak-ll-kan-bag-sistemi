@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 abstract final class AppColors {
   /// Acil Kırmızı — birincil aksiyon ve acil durum vurgusu
   static const Color primary = Color(0xFFD32F2F);
+  static const Color primaryRed = primary;
   static const Color primaryDark = Color(0xFFB71C1C);
   static const Color primaryLight = Color(0xFFFFEBEE);
 
