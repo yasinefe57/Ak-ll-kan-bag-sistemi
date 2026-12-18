@@ -1,0 +1,110 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/network/api_client.dart';
+import '../models/donor_models.dart';
+import '../repositories/donor_repository.dart';
+
+final donorRepositoryProvider = Provider<DonorRepository>((ref) {
+  return DonorRepository(dio: ref.watch(dioProvider));
+});
+
+class DonorDashboardState {
+  const DonorDashboardState({
+    this.profile,
+    this.history = const [],
+    this.badges = const [],
+    this.isLoading = false,
+    this.errorMessage,
+  });
+
+  final DonorProfileSummary? profile;
+  final List<DonationHistoryItem> history;
+  final List<DonorBadge> badges;
+  final bool isLoading;
+  final String? errorMessage;
+
+  DonorDashboardState copyWith({
+    DonorProfileSummary? profile,
+    List<DonationHistoryItem>? history,
+    List<DonorBadge>? badges,
+    bool? isLoading,
+    String? errorMessage,
+    bool clearError = false,
+  }) {
+    return DonorDashboardState(
+      profile: profile ?? this.profile,
+      history: history ?? this.history,
+      badges: badges ?? this.badges,
+      isLoading: isLoading ?? this.isLoading,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+    );
+  }
+}
+
+class DonorDashboardNotifier extends StateNotifier<DonorDashboardState> {
+  DonorDashboardNotifier(this._repository) : super(const DonorDashboardState());
+
+  final DonorRepository _repository;
+
+  Future<void> loadDashboard({bool forceRefresh = false}) async {
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final bundle = await _repository.fetchDashboard(
+        forceRefresh: forceRefresh,
+      );
+      state = state.copyWith(
+        profile: bundle.profile,
+        history: bundle.history,
+        badges: bundle.badges,
+        isLoading: false,
+      );
+    } catch (_) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage:
+            'Bağışçı paneli verileri yüklenemedi. Lütfen tekrar deneyin.',
+      );
+    }
+  }
+
+  /// Acil bir çağrı kabul edildiğinde bağışçı geçmişini, geri sayımı ve rozetleri
+  /// anlık olarak günceller.
+  void recordAcceptedEmergencyDonation({
+    required String hospitalName,
+    required String approximateArea,
+    required String bloodGroup,
+  }) {
+    final current = state.profile;
+    if (current == null) return;
+
+    final now = DateTime.now();
+    final newItem = DonationHistoryItem(
+      id: 'don-${now.millisecondsSinceEpoch}',
+      hospitalName: hospitalName,
+      approximateArea: approximateArea,
+      bloodGroup: bloodGroup,
+      donatedAt: now,
+      units: 1,
+      isEmergencyResponse: true,
+      isVerified: false,
+    );
+
+    final updatedProfile = current.copyWith(
+      totalDonations: current.totalDonations + 1,
+      emergencyDonations: current.emergencyDonations + 1,
+      lastDonationDate: now,
+    );
+
+    _repository.invalidateCache();
+    state = state.copyWith(
+      profile: updatedProfile,
+      history: [newItem, ...state.history],
+      badges: updatedProfile.evaluateBadges(),
+    );
+  }
+}
+
+final donorDashboardProvider =
+    StateNotifierProvider<DonorDashboardNotifier, DonorDashboardState>((ref) {
+  return DonorDashboardNotifier(ref.watch(donorRepositoryProvider));
+});
