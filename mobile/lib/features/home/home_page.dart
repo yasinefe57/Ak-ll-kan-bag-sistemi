@@ -1,23 +1,112 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 
-class HomePage extends StatelessWidget {
+import '../../core/theme/app_theme.dart';
+import '../map/presentation/live_map_page.dart';
+import '../request/presentation/active_requests_page.dart';
+import '../request/presentation/emergency_request_page.dart';
+import '../request/providers/emergency_request_provider.dart';
+
+/// Uygulama ana kabuğu: Canlı Harita, Aktif Acil Talepler ve
+/// tek dokunuşla açılan 3 Adımda Acil Kan Talebi akışı.
+class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
 
   @override
+  ConsumerState<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends ConsumerState<HomePage> {
+  int _selectedIndex = 0;
+
+  void _openEmergencyWizard({
+    LatLng? presetLocation,
+    String? presetHospitalName,
+    String? presetArea,
+  }) {
+    final notifier = ref.read(emergencyRequestWizardProvider.notifier);
+    if (presetLocation != null ||
+        presetHospitalName != null ||
+        presetArea != null) {
+      notifier.applyPresetLocation(
+        location: presetLocation,
+        hospitalName: presetHospitalName,
+        approximateArea: presetArea,
+      );
+    } else {
+      notifier.reset();
+    }
+
+    Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => const EmergencyRequestPage(),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final titles = [
+      'Canlı Kan Haritası',
+      'Aktif Acil Talepler',
+    ];
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Akıllı Kan Bağışı'),
+        title: Text(titles[_selectedIndex]),
       ),
-      body: const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24.0),
-          child: Text(
-            'Faz 0: Temel iskelet hazır.',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-            textAlign: TextAlign.center,
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: [
+          LiveMapPage(
+            onStartEmergencyRequest: ({
+              LatLng? presetLocation,
+              String? presetHospitalName,
+              String? presetArea,
+            }) {
+              _openEmergencyWizard(
+                presetLocation: presetLocation,
+                presetHospitalName: presetHospitalName,
+                presetArea: presetArea,
+              );
+            },
           ),
+          ActiveRequestsPage(
+            onCreateNewRequest: () => _openEmergencyWizard(),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'emergency_request_fab',
+        backgroundColor: AppTheme.primaryRed,
+        foregroundColor: Colors.white,
+        onPressed: () => _openEmergencyWizard(),
+        icon: const Icon(Icons.emergency_share),
+        label: const Text(
+          'Acil Kan Talebi',
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedIndex,
+        backgroundColor: AppTheme.surfaceWhite,
+        indicatorColor: AppTheme.primaryRed.withOpacity(0.14),
+        onDestinationSelected: (index) {
+          setState(() => _selectedIndex = index);
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.map_outlined),
+            selectedIcon: Icon(Icons.map, color: AppTheme.primaryRed),
+            label: 'Canlı Harita',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bloodtype_outlined),
+            selectedIcon: Icon(Icons.bloodtype, color: AppTheme.primaryRed),
+            label: 'Acil Talepler',
+          ),
+        ],
       ),
     );
   }
