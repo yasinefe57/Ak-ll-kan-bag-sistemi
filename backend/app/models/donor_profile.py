@@ -12,6 +12,13 @@ class DonorProfile(Base):
     __tablename__ = "donor_profiles"
     __table_args__ = (
         Index("ix_donor_profiles_location", "latitude", "longitude"),
+        Index(
+            "ix_donor_profiles_match_lookup",
+            "blood_group",
+            "is_eligible",
+            "latitude",
+            "longitude",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)

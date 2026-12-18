@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from collections import defaultdict, deque
+from dataclasses import dataclass
+from typing import Callable
+
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app.core.config import settings
+from app.models.user import UserRole
+
+try:
+    import bcrypt as _bcrypt
+except ImportError:  # pragma: no cover - local test env fallback
+    _bcrypt = None
+
+try:
+    import jwt as _pyjwt
+except ImportError:  # pragma: no cover - local test env fallback
+    _pyjwt = None
+
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + padding)
+
+
+def hash_password(plain_password: str) -> str:
+    """Parolayı bcrypt (veya yerel ortamda PBKDF2-HMAC-SHA256) ile güvenli hash'ler."""
+    if _bcrypt is not None:
+        return _bcrypt.hashpw(plain_password.encode("utf-8"), _bcrypt.gensalt()).decode("utf-8")
+
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        plain_password.encode("utf-8"),
+        salt.encode("utf-8"),
+        120_000,
+    ).hex()
+    return f"pbkdf2_sha256${salt}${digest}"
+
+
+def verify_password(plain_password: str, password_hash: str) -> bool:
+    """Düz metin parolayı saklanan hash ile sabit zamanlı olarak doğrular."""
+    if password_hash.startswith("$2") and _bcrypt is not None:
+        return _bcrypt.checkpw(plain_password.encode("utf-8"), password_hash.encode("utf-8"))
+
+    if password_hash.startswith("pbkdf2_sha256$"):
+        parts = password_hash.split("$")
+        if len(parts) != 3:
+            return False
+        _, salt, expected_hex = parts
+        actual_hex = hashlib.pbkdf2_hmac(
+            "sha256",
+            plain_password.encode("utf-8"),
+            salt.encode("utf-8"),
+            120_000,
+        ).hex()
+        return hmac.compare_digest(actual_hex, expected_hex)
+
+    return False
+
+
+def create_access_token(
+    subject: str,
+    role: UserRole,
+    expires_minutes: int | None = None,
+) -> str:
+    """HS256 imzalı JWT erişim anahtarı üretir."""
+    ttl = expires_minutes if expires_minutes is not None else settings.ACCESS_TOKEN_EXPIRE_MINUTES
+    now = int(time.time())
+    payload = {
+        "sub": subject,
+        "role": role.value,
+        "iat": now,
+        "exp": now + ttl * 60,
+    }
+    if _pyjwt is not None:
+        return _pyjwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+    header = {"alg": settings.JWT_ALGORITHM, "typ": "JWT"}
+    header_b64 = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
+    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    signature = hmac.new(
+        settings.JWT_SECRET_KEY.encode("utf-8"),
+        signing_input,
+        hashlib.sha256,
+    ).digest()
+    return f"{header_b64}.{payload_b64}.{_b64url_encode(signature)}"
+
+
+def decode_access_token(token: str) -> dict:
+    """JWT token'ı doğrular ve payload'ını döndürür."""
+    try:
+        if _pyjwt is not None:
+            return _pyjwt.decode(
+                token,
+                settings.JWT_SECRET_KEY,
+                algorithms=[settings.JWT_ALGORITHM],
+            )
+
+        parts = token.split(".")
+        if len(parts) != 3:
+            raise ValueError("Geçersiz token biçimi")
+        header_b64, payload_b64, sig_b64 = parts
+        signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+        expected_sig = hmac.new(
+            settings.JWT_SECRET_KEY.encode("utf-8"),
+            signing_input,
+            hashlib.sha256,
+        ).digest()
+        actual_sig = _b64url_decode(sig_b64)
+        if not hmac.compare_digest(expected_sig, actual_sig):
+            raise ValueError("Token imzası geçersiz")
+
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            raise ValueError("Token süresi dolmuş")
+        return payload
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Oturum geçersiz veya süresi dolmuş. Lütfen tekrar giriş yapın.",
+        ) from exc
+
+
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    email: str
+    role: UserRole
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> AuthenticatedUser:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Kimlik doğrulama gerekli.",
+        )
+    payload = decode_access_token(credentials.credentials)
+    email = payload.get("sub")
+    role_raw = payload.get("role")
+    try:
+        role = UserRole(role_raw)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Geçersiz kullanıcı rolü.",
+        ) from exc
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Kimlik bilgisi eksik.",
+        )
+    return AuthenticatedUser(email=str(email), role=role)
+
+
+def require_roles(*allowed_roles: UserRole) -> Callable[..., AuthenticatedUser]:
+    """RBAC rol kontrol bağımlılığı."""
+
+    def _checker(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
+        if user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bu işlem için yetkiniz bulunmamaktadır.",
+            )
+        return user
+
+    return _checker
+
+
+class SlidingWindowRateLimiter:
+    """Bellek içi kayan pencere (sliding-window) hız sınırlayıcı."""
+
+    def __init__(self, max_requests: int = 30, window_seconds: int = 60) -> None:
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def reset(self) -> None:
+        self._hits.clear()
+
+    def check(self, key: str) -> None:
+        now = time.monotonic()
+        bucket = self._hits[key]
+        cutoff = now - self.window_seconds
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= self.max_requests:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Çok fazla istek gönderildi. Lütfen kısa süre sonra tekrar deneyin.",
+                headers={"Retry-After": str(self.window_seconds)},
+            )
+        bucket.append(now)
+
+
+auth_rate_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
+request_rate_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
+
+
+def rate_limit_dependency(limiter: SlidingWindowRateLimiter, scope: str) -> Callable[[Request], None]:
+    def _dep(request: Request) -> None:
+        client_host = request.client.host if request.client else "unknown"
+        limiter.check(f"{scope}:{client_host}")
+
+    return _dep

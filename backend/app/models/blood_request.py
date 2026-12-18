@@ -25,6 +25,13 @@ class BloodRequest(Base):
     __tablename__ = "blood_requests"
     __table_args__ = (
         Index("ix_blood_requests_location", "latitude", "longitude"),
+        Index(
+            "ix_blood_requests_active_lookup",
+            "status",
+            "blood_group",
+            "latitude",
+            "longitude",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
