@@ -12,6 +12,17 @@ const List<String> kBloodGroups = [
   '0-',
 ];
 
+/// Talep formunda ve Hastane Portalında kullanılan standart bölümler/servisler.
+const List<String> kHospitalDepartments = [
+  'Acil Servis (Kırmızı Alan)',
+  'Kalp ve Damar Cerrahisi',
+  'Yoğun Bakım Ünitesi',
+  'Hematoloji Servisi',
+  'Kadın Doğum & Ameliyathane',
+  'Genel Cerrahi',
+  'Ortopedi ve Travmatoloji',
+];
+
 /// Backend `UrgencyLevel` enum'u ile birebir uyumlu aciliyet seviyeleri.
 enum RequestUrgency {
   normal('normal', 'Normal', 'Planlı veya 24 saat içi ihtiyaç'),
@@ -32,6 +43,53 @@ enum RequestUrgency {
   }
 }
 
+/// İki aşamalı hastane onayı ve anti-spam yaşam döngüsü durumları.
+enum RequestVerificationStatus {
+  pendingHospitalApproval(
+    'pending_hospital_approval',
+    'Hastane Onayı Bekliyor (Pending)',
+  ),
+  verifiedInstitutional(
+    'verified_institutional',
+    'Doğrulanmış Kurumsal Talep',
+  ),
+  rejected(
+    'rejected',
+    'Hastane Tarafından Reddedildi',
+  ),
+  archivedExpired(
+    'archived_expired',
+    '24 Saat TTL Doldu — Arşivlendi',
+  ),
+  hiddenSuspicious(
+    'hidden_suspicious',
+    'Şüpheli Bildirim Nedeniyle Gizlendi',
+  );
+
+  const RequestVerificationStatus(this.apiValue, this.label);
+
+  final String apiValue;
+  final String label;
+
+  static RequestVerificationStatus fromApiValue(String? value) {
+    return RequestVerificationStatus.values.firstWhere(
+      (e) => e.apiValue == value,
+      orElse: () => RequestVerificationStatus.verifiedInstitutional,
+    );
+  }
+}
+
+/// Doğrulama ve anti-spam kural ihlalleri için sade Türkçe istisna.
+class RequestPolicyException implements Exception {
+  const RequestPolicyException(this.message, {required this.code});
+
+  final String message;
+  final String code;
+
+  @override
+  String toString() => message;
+}
+
 /// 3 adımda oluşturulan acil kan talebi modeli.
 class BloodRequestItem {
   const BloodRequestItem({
@@ -46,6 +104,16 @@ class BloodRequestItem {
     required this.createdAt,
     this.status = 'open',
     this.notes,
+    this.department = 'Acil Servis (Kırmızı Alan)',
+    this.protocolNo = '',
+    this.requesterId,
+    this.requesterNameMasked,
+    this.verificationStatus = RequestVerificationStatus.verifiedInstitutional,
+    this.lastRenewedAt,
+    this.reportCount = 0,
+    this.reportedBy = const [],
+    this.rejectionReason,
+    this.smsOtpVerified = false,
   });
 
   final String id;
@@ -59,17 +127,102 @@ class BloodRequestItem {
   final DateTime createdAt;
   final String status;
   final String? notes;
+  final String department;
+  final String protocolNo;
+  final String? requesterId;
+  final String? requesterNameMasked;
+  final RequestVerificationStatus verificationStatus;
+  final DateTime? lastRenewedAt;
+  final int reportCount;
+  final List<String> reportedBy;
+  final String? rejectionReason;
+  final bool smsOtpVerified;
+
+  static const int maxSuspiciousReportsBeforeHide = 3;
+  static const Duration ttlDuration = Duration(hours: 24);
+  static const Duration cooldownDuration = Duration(hours: 24);
 
   LatLng get location => LatLng(latitude, longitude);
+
+  DateTime get effectiveRenewedAt => lastRenewedAt ?? createdAt;
+
+  /// Yalnızca hastane tarafından onaylanmış ve 3 rapora ulaşmamış talepler yayında görünür.
+  bool get isPubliclyVisible =>
+      verificationStatus == RequestVerificationStatus.verifiedInstitutional &&
+      reportCount < maxSuspiciousReportsBeforeHide;
+
+  bool get isPendingApproval =>
+      verificationStatus == RequestVerificationStatus.pendingHospitalApproval;
+
+  /// Kullanıcı başına 1 aktif talep kuralı kapsamında sayılan durumlar.
+  bool get isActiveForUserLimit =>
+      verificationStatus == RequestVerificationStatus.pendingHospitalApproval ||
+      verificationStatus == RequestVerificationStatus.verifiedInstitutional;
+
+  /// 24 saat içinde hastane tarafından yenilenmediyse TTL süresi dolmuştur.
+  bool isExpiredAt(DateTime now) =>
+      now.difference(effectiveRenewedAt) >= ttlDuration;
+
+  BloodRequestItem copyWith({
+    String? id,
+    String? hospitalName,
+    String? approximateArea,
+    String? bloodGroup,
+    int? unitsNeeded,
+    RequestUrgency? urgency,
+    double? latitude,
+    double? longitude,
+    DateTime? createdAt,
+    String? status,
+    String? notes,
+    String? department,
+    String? protocolNo,
+    String? requesterId,
+    String? requesterNameMasked,
+    RequestVerificationStatus? verificationStatus,
+    DateTime? lastRenewedAt,
+    int? reportCount,
+    List<String>? reportedBy,
+    String? rejectionReason,
+    bool? smsOtpVerified,
+  }) {
+    return BloodRequestItem(
+      id: id ?? this.id,
+      hospitalName: hospitalName ?? this.hospitalName,
+      approximateArea: approximateArea ?? this.approximateArea,
+      bloodGroup: bloodGroup ?? this.bloodGroup,
+      unitsNeeded: unitsNeeded ?? this.unitsNeeded,
+      urgency: urgency ?? this.urgency,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      createdAt: createdAt ?? this.createdAt,
+      status: status ?? this.status,
+      notes: notes ?? this.notes,
+      department: department ?? this.department,
+      protocolNo: protocolNo ?? this.protocolNo,
+      requesterId: requesterId ?? this.requesterId,
+      requesterNameMasked: requesterNameMasked ?? this.requesterNameMasked,
+      verificationStatus: verificationStatus ?? this.verificationStatus,
+      lastRenewedAt: lastRenewedAt ?? this.lastRenewedAt,
+      reportCount: reportCount ?? this.reportCount,
+      reportedBy: reportedBy ?? this.reportedBy,
+      rejectionReason: rejectionReason ?? this.rejectionReason,
+      smsOtpVerified: smsOtpVerified ?? this.smsOtpVerified,
+    );
+  }
 
   Map<String, dynamic> toCreatePayload() {
     return {
       'hospital_name': hospitalName.trim(),
+      'department': department.trim(),
+      'protocol_no': protocolNo.trim().toUpperCase(),
       'blood_group': bloodGroup,
       'units_needed': unitsNeeded,
       'urgency_level': urgency.apiValue,
       'latitude': latitude,
       'longitude': longitude,
+      'verification_status': verificationStatus.apiValue,
+      'sms_otp_verified': smsOtpVerified,
       if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
     };
   }
@@ -89,6 +242,19 @@ class BloodRequestItem {
           DateTime.now(),
       status: (json['status'] ?? 'open') as String,
       notes: json['notes'] as String?,
+      department: (json['department'] ?? 'Acil Servis (Kırmızı Alan)') as String,
+      protocolNo: (json['protocol_no'] ?? '') as String,
+      requesterId: json['requester_id'] as String?,
+      requesterNameMasked: json['requester_name_masked'] as String?,
+      verificationStatus: RequestVerificationStatus.fromApiValue(
+        json['verification_status'] as String?,
+      ),
+      lastRenewedAt: json['last_renewed_at'] != null
+          ? DateTime.tryParse(json['last_renewed_at'] as String)
+          : null,
+      reportCount: (json['report_count'] as num?)?.toInt() ?? 0,
+      rejectionReason: json['rejection_reason'] as String?,
+      smsOtpVerified: (json['sms_otp_verified'] as bool?) ?? false,
     );
   }
 }

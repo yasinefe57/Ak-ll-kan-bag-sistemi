@@ -6,6 +6,9 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/empty_state_card.dart';
 import '../../../core/widgets/skeleton_widgets.dart';
+import '../../ministry/models/ministry_models.dart';
+import '../../ministry/providers/crisis_mode_provider.dart';
+import '../../ministry/providers/ministry_provider.dart';
 import '../models/map_marker_item.dart';
 import '../providers/map_provider.dart';
 import '../widgets/location_consent_banner.dart';
@@ -114,6 +117,12 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
         ref.watch(liveMapProvider.select((s) => s.isLoadingMore));
     final feedbackMessage =
         ref.watch(liveMapProvider.select((s) => s.feedbackMessage));
+    final crisisActive = ref.watch(crisisModeProvider.select((s) => s.isActive));
+    final activeBuses = ref.watch(
+      ministryCommandProvider.select(
+        (s) => s.bloodBuses.where((b) => b.isActive).toList(),
+      ),
+    );
 
     if (isLoading && markers.isEmpty) {
       return const MapSkeletonView();
@@ -213,6 +222,39 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
                                       height: 48,
                                       child: const _UserLocationDot(),
                                     ),
+                                  if (crisisActive)
+                                    ...activeBuses.map(
+                                      (bus) => Marker(
+                                        point: bus.location,
+                                        width: 52,
+                                        height: 52,
+                                        child: Tooltip(
+                                          message:
+                                              'Mobil Kan Otobüsü: ${bus.city} / ${bus.district}',
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              color: AppTheme.primaryRed,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: Colors.white,
+                                                width: 2.5,
+                                              ),
+                                              boxShadow: const [
+                                                BoxShadow(
+                                                  color: Color(0x44000000),
+                                                  blurRadius: 6,
+                                                ),
+                                              ],
+                                            ),
+                                            child: const Icon(
+                                              Icons.directions_bus,
+                                              color: Colors.white,
+                                              size: 22,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   ...markers.map(
                                     (item) => Marker(
                                       point: item.point,
@@ -255,6 +297,21 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
                   ),
                 ),
               ),
+              if (crisisActive && activeBuses.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      0,
+                    ),
+                    child: _CrisisMobileBusesPanel(
+                      buses: activeBuses,
+                      onFocusBus: (bus) => _mapController.move(bus.location, 13.5),
+                    ),
+                  ),
+                ),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -267,7 +324,9 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Yakın Noktalar ve Acil Çağrılar',
+                        crisisActive
+                            ? 'Afet Öncelikli Toplama Noktaları & Çağrılar'
+                            : 'Yakın Noktalar ve Acil Çağrılar',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       Text(
@@ -559,6 +618,93 @@ class _MarkerListCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _CrisisMobileBusesPanel extends StatelessWidget {
+  const _CrisisMobileBusesPanel({
+    required this.buses,
+    required this.onFocusBus,
+  });
+
+  final List<BloodBusUnit> buses;
+  final ValueChanged<BloodBusUnit> onFocusBus;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('map_crisis_mobile_buses_panel'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF5F6),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.primaryRed, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.directions_bus_filled, color: AppTheme.primaryRed),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Afet Modu: Öncelikli Mobil Kan Otobüsleri',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14.5,
+                    color: AppTheme.primaryRedDark,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final bus in buses)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => onFocusBus(bus),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFF5B7BF)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.directions_bus_outlined,
+                        size: 18,
+                        color: AppTheme.primaryRed,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${bus.plateCode} • ${bus.city} / ${bus.district} (${bus.routeNote})',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.darkNavy,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.my_location,
+                        size: 16,
+                        color: AppTheme.primaryRed,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

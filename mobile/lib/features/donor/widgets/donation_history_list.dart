@@ -10,10 +10,12 @@ class DonationHistoryList extends StatelessWidget {
     super.key,
     required this.history,
     this.onExploreMap,
+    this.onSelectDonation,
   });
 
   final List<DonationHistoryItem> history;
   final VoidCallback? onExploreMap;
+  final ValueChanged<DonationHistoryItem>? onSelectDonation;
 
   String _formatDate(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
@@ -55,74 +57,91 @@ class DonationHistoryList extends StatelessWidget {
           (item) => Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: (item.isEmergencyResponse
-                                ? AppTheme.primaryRed
-                                : AppTheme.darkNavy)
-                            .withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onSelectDonation != null
+                    ? () => onSelectDonation!(item)
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: (item.isEmergencyResponse
+                                  ? AppTheme.primaryRed
+                                  : AppTheme.darkNavy)
+                              .withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          item.isEmergencyResponse
+                              ? Icons.bolt
+                              : Icons.bloodtype_outlined,
+                          color: item.isEmergencyResponse
+                              ? AppTheme.primaryRed
+                              : AppTheme.darkNavy,
+                        ),
                       ),
-                      child: Icon(
-                        item.isEmergencyResponse
-                            ? Icons.bolt
-                            : Icons.bloodtype_outlined,
-                        color: item.isEmergencyResponse
-                            ? AppTheme.primaryRed
-                            : AppTheme.darkNavy,
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.hospitalName,
+                              style: Theme.of(context).textTheme.titleMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${item.approximateArea} • ${_formatDate(item.donatedAt)}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            if (onSelectDonation != null) ...[
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Kanım Nerede? & QR Sertifika →',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryRed,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(width: AppSpacing.sm),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            item.hospitalName,
-                            style: Theme.of(context).textTheme.titleMedium,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            '${item.units} Ünite',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.darkNavy,
+                              fontSize: 13,
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${item.approximateArea} • ${_formatDate(item.donatedAt)}',
-                            style: Theme.of(context).textTheme.bodySmall,
+                            item.isVerified ? 'Doğrulandı' : 'Onay Bekliyor',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: item.isVerified
+                                  ? AppTheme.successGreen
+                                  : AppTheme.warningAmber,
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          '${item.units} Ünite',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.darkNavy,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          item.isVerified ? 'Doğrulandı' : 'Onay Bekliyor',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: item.isVerified
-                                ? AppTheme.successGreen
-                                : AppTheme.warningAmber,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

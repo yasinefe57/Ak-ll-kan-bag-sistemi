@@ -30,6 +30,8 @@ class DonorCandidate:
     days_since_last_donation: int
     response_rate: float
     is_available: bool = True
+    calls_last_7_days: int = 0
+    exact_blood_match: bool = True
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,9 @@ class ScoredDonorMatch:
     match_score: float
     days_since_last_donation: int
     response_rate: float
+    eta_minutes: int = 5
+    wave: int = 1
+    calls_last_7_days: int = 0
 
 
 class AIDonorMatcher:
@@ -138,20 +143,32 @@ class AIDonorMatcher:
         )
 
         probabilities = self._pipeline.predict_proba(feature_df)[:, 1]
-        scores = np.round(np.clip(probabilities * 100.0, 0.0, 100.0), 2)
+        base_scores = probabilities * 100.0
 
-        scored = [
-            ScoredDonorMatch(
-                donor_id=c.donor_id,
-                display_name=c.display_name,
-                blood_type=c.blood_type,
-                distance_km=round(c.distance_km, 2),
-                match_score=float(score),
-                days_since_last_donation=c.days_since_last_donation,
-                response_rate=round(c.response_rate, 2),
+        scored: list[ScoredDonorMatch] = []
+        for c, raw_score in zip(eligible, base_scores):
+            fatigue_penalty = min(15.0, max(0, c.calls_last_7_days) * 3.0)
+            blood_adjustment = 2.5 if c.exact_blood_match else -3.5
+            final_score = round(
+                float(np.clip(raw_score - fatigue_penalty + blood_adjustment, 0.0, 100.0)),
+                2,
             )
-            for c, score in zip(eligible, scores)
-        ]
+            eta_minutes = max(3, int(round(c.distance_km * 3.0 + 2.0)))
+            wave = 1 if c.distance_km <= 5.0 else 2
+            scored.append(
+                ScoredDonorMatch(
+                    donor_id=c.donor_id,
+                    display_name=c.display_name,
+                    blood_type=c.blood_type,
+                    distance_km=round(c.distance_km, 2),
+                    match_score=final_score,
+                    days_since_last_donation=c.days_since_last_donation,
+                    response_rate=round(c.response_rate, 2),
+                    eta_minutes=eta_minutes,
+                    wave=wave,
+                    calls_last_7_days=c.calls_last_7_days,
+                )
+            )
 
         scored.sort(key=lambda m: (-m.match_score, m.distance_km))
         return scored

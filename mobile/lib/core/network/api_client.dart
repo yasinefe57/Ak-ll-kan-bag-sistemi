@@ -1,17 +1,26 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Aktif oturum JWT erişim belirteci (Authorization: Bearer ...).
+final authTokenProvider = StateProvider<String?>((ref) => null);
+
+String _resolveDefaultBaseUrl() {
+  const configured = String.fromEnvironment('API_BASE_URL');
+  if (configured.isNotEmpty) return configured;
+  if (kIsWeb) return 'http://127.0.0.1:8000';
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    return 'http://10.0.2.2:8000';
+  }
+  return 'http://127.0.0.1:8000';
+}
 
 /// Backend API istemcisi (Dio 5.7.0).
 /// API adresi ortam değişkeninden (`--dart-define=API_BASE_URL=...`) okunur.
 final dioProvider = Provider<Dio>((ref) {
-  const baseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000',
-  );
-
-  return Dio(
+  final dio = Dio(
     BaseOptions(
-      baseUrl: baseUrl,
+      baseUrl: _resolveDefaultBaseUrl(),
       connectTimeout: const Duration(seconds: 6),
       receiveTimeout: const Duration(seconds: 8),
       headers: const {
@@ -20,4 +29,18 @@ final dioProvider = Provider<Dio>((ref) {
       },
     ),
   );
+
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (options, handler) {
+        final token = ref.read(authTokenProvider);
+        if (token != null && token.isNotEmpty) {
+          options.headers['Authorization'] = 'Bearer $token';
+        }
+        handler.next(options);
+      },
+    ),
+  );
+
+  return dio;
 });

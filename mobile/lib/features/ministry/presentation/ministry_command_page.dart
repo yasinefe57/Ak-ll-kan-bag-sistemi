@@ -1,0 +1,938 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../campaigns/models/campaign_models.dart';
+import '../../campaigns/providers/campaigns_provider.dart';
+import '../../hemovigilance/widgets/cold_chain_monitor_card.dart';
+import '../models/crisis_mode_models.dart';
+import '../models/ministry_models.dart';
+import '../providers/crisis_mode_provider.dart';
+import '../providers/ministry_provider.dart';
+
+/// Bakanlık / Ulusal Komuta Merkezi:
+/// - İl bazlı kan stoku ısı haritası (Harita + İl Kartları)
+/// - Kritik eşik alarmları ve bölgesel çağrı tetikleme
+/// - Mobil kan bağış aracı (Kan Otobüsü) rota ve yoğunluk yönetimi
+class MinistryCommandPage extends ConsumerWidget {
+  const MinistryCommandPage({super.key});
+
+  Color _heatColor(ProvinceStockStatus p) {
+    if (p.isCritical) return AppTheme.primaryRed;
+    if (p.isWarning) return AppTheme.warningAmber;
+    return AppTheme.successGreen;
+  }
+
+  Future<void> _confirmToggleCrisisMode(
+    BuildContext context,
+    WidgetRef ref,
+    CrisisModeState crisis,
+  ) async {
+    if (crisis.isActive) {
+      final stop = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Afet / Kriz Modunu Sonlandır'),
+          content: const Text(
+            'Ulusal Afet / Kriz Modu sonlandırılacak ve tüm ekranlardaki acil durum şeridi kaldırılacaktır. Onaylıyor musunuz?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Vazgeç'),
+            ),
+            ElevatedButton(
+              key: const Key('crisis_confirm_stop_btn'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Modu Sonlandır'),
+            ),
+          ],
+        ),
+      );
+      if (stop == true) {
+        ref.read(crisisModeProvider.notifier).deactivate();
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: AppTheme.successGreen,
+              content: Text('Ulusal Afet / Kriz Modu sonlandırıldı.'),
+            ),
+          );
+        }
+      }
+      return;
+    }
+
+    final regionCtrl = TextEditingController(
+      text: CrisisModeNotifier.defaultRegion,
+    );
+    final msgCtrl = TextEditingController(
+      text: CrisisModeNotifier.defaultAnnouncement,
+    );
+    final selectedGroups = <String>{...CrisisModeNotifier.defaultPriorityGroups};
+    const allGroups = ['0-', '0+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'];
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: AppTheme.primaryRed),
+              SizedBox(width: 8),
+              Expanded(child: Text('Ulusal Afet / Kriz Modunu Başlat')),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Bu işlem tüm kullanıcı ekranlarının en üstünde acil durum şeridi açar ve mobil kan otobüslerini haritada önceliklendirir.',
+                  style: TextStyle(fontSize: 12.5, color: AppTheme.slateMuted),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('crisis_region_field'),
+                  controller: regionCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Etkilenen Bölge / İl',
+                    prefixIcon: Icon(Icons.location_on_outlined),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('crisis_announcement_field'),
+                  controller: msgCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Acil Duyuru Mesajı',
+                    prefixIcon: Icon(Icons.campaign_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Öncelikli Kan Grupları',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final g in allGroups)
+                      FilterChip(
+                        label: Text(g),
+                        selected: selectedGroups.contains(g),
+                        selectedColor: const Color(0xFFFDECEE),
+                        checkmarkColor: AppTheme.primaryRed,
+                        onSelected: (v) {
+                          setDialogState(() {
+                            if (v) {
+                              selectedGroups.add(g);
+                            } else if (selectedGroups.length > 1) {
+                              selectedGroups.remove(g);
+                            }
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Vazgeç'),
+            ),
+            ElevatedButton.icon(
+              key: const Key('crisis_confirm_start_btn'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              icon: const Icon(Icons.warning_amber_rounded, size: 18),
+              label: const Text('Kriz Modunu Başlat'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final region = regionCtrl.text;
+    final announcement = msgCtrl.text;
+    regionCtrl.dispose();
+    msgCtrl.dispose();
+
+    if (confirmed == true) {
+      ref.read(crisisModeProvider.notifier).activate(
+            affectedRegion: region,
+            announcement: announcement,
+            priorityBloodGroups: selectedGroups.toList(),
+          );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppTheme.primaryRed,
+            content: Text('Ulusal Afet / Kriz Modu tüm ağda aktifleştirildi.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _editBusRoute(
+    BuildContext context,
+    WidgetRef ref,
+    BloodBusUnit bus,
+  ) async {
+    final districtCtrl = TextEditingController(text: bus.district);
+    final routeCtrl = TextEditingController(text: bus.routeNote);
+    var occupancy = bus.occupancyPercent.toDouble();
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Kan Otobüsü Rota Güncelle (${bus.plateCode})',
+                  style: const TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: districtCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Konum / İlçe Meydanı',
+                    prefixIcon: Icon(Icons.location_on_outlined),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: routeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Rota ve Çalışma Saatleri',
+                    prefixIcon: Icon(Icons.route_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Tahmini Yoğunluk: %${occupancy.round()}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                Slider(
+                  value: occupancy,
+                  min: 0,
+                  max: 100,
+                  divisions: 20,
+                  activeColor: AppTheme.primaryRed,
+                  onChanged: (v) => setModalState(() => occupancy = v),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    ref.read(ministryCommandProvider.notifier).updateBusRoute(
+                          busId: bus.id,
+                          district: districtCtrl.text,
+                          routeNote: routeCtrl.text,
+                          occupancyPercent: occupancy.round(),
+                        );
+                    Navigator.of(ctx).pop(true);
+                  },
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('Rotayı Güncelle ve Aktifleştir'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    districtCtrl.dispose();
+    routeCtrl.dispose();
+
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.successGreen,
+          content: Text('${bus.plateCode} rotası güncellendi.'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(ministryCommandProvider);
+    final crisis = ref.watch(crisisModeProvider);
+    final campaigns = ref.watch(campaignsProvider);
+    final sortedProvinces = [...state.provinces]
+      ..sort((a, b) => a.fillPercent.compareTo(b.fillPercent));
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Ulusal Komuta Merkezi Üst Panel
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF6B0B1D), Color(0xFF2B040C)],
+              ),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0x33FF4D64),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.hub_outlined,
+                        color: Colors.white,
+                        size: 26,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Bakanlık / Ulusal Kan Komuta Merkezi',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            'İl Bazlı Stok Isı Haritası, Kritik Alarmlar ve Mobil Filo Yönetimi',
+                            style: TextStyle(
+                              color: Color(0xFFEAD4D9),
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _kpi('Ulusal Ortalama', '%${state.nationalAverageFill}'),
+                    _kpi('Kritik İl', '${state.criticalProvinceCount} İl'),
+                    _kpi('Aktif Kan Otobüsü', '${state.activeBusCount} Araç'),
+                    _kpi('Günlük Bağış', '${state.totalDailyDonations} Ünite'),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: crisis.isActive
+                        ? const Color(0x38FF2A44)
+                        : const Color(0x1CFFFFFF),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: crisis.isActive
+                          ? const Color(0xFFFFB4BE)
+                          : const Color(0x33FFFFFF),
+                    ),
+                  ),
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            crisis.isActive
+                                ? 'Ulusal Afet / Kriz Modu AKTİF'
+                                : 'Ulusal Afet / Kriz Koordinasyon Protokolü',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            crisis.isActive
+                                ? '${crisis.affectedRegion} • Öncelik: ${crisis.priorityBloodGroups.join(", ")} • ${crisis.formattedActivatedTime}'
+                                : 'Büyük ölçekli afetlerde tek tıkla tüm ekranlarda acil durum şeridi ve mobil otobüs önceliği başlatın.',
+                            style: const TextStyle(
+                              color: Color(0xFFFFDDE2),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                      ElevatedButton.icon(
+                        key: const Key('ministry_crisis_toggle_btn'),
+                        onPressed: () =>
+                            _confirmToggleCrisisMode(context, ref, crisis),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: crisis.isActive
+                              ? Colors.white
+                              : AppTheme.primaryRed,
+                          foregroundColor: crisis.isActive
+                              ? AppTheme.primaryRedDark
+                              : Colors.white,
+                        ),
+                        icon: Icon(
+                          crisis.isActive
+                              ? Icons.stop_circle_outlined
+                              : Icons.warning_amber_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          crisis.isActive
+                              ? 'Ulusal Afet / Kriz Modunu Sonlandır'
+                              : 'Ulusal Afet / Kriz Modunu Başlat',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          if (state.lastAlertMessage != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF3),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFBBF7D0)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.campaign_outlined,
+                    color: AppTheme.successGreen,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      state.lastAlertMessage!,
+                      style: const TextStyle(
+                        color: AppTheme.successGreen,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 18),
+          const Text(
+            'İl Bazlı Kan Stoku Isı Haritası',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 10),
+
+          // Türkiye Isı Haritası (flutter_map)
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              height: 250,
+              child: FlutterMap(
+                options: const MapOptions(
+                  initialCenter: LatLng(39.1, 34.8),
+                  initialZoom: 5.2,
+                  interactionOptions: InteractionOptions(
+                    flags: InteractiveFlag.drag |
+                        InteractiveFlag.pinchZoom |
+                        InteractiveFlag.doubleTapZoom,
+                  ),
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'com.akillikanbagisi.mobile',
+                  ),
+                  CircleLayer(
+                    circles: [
+                      for (final p in state.provinces)
+                        CircleMarker(
+                          point: p.location,
+                          radius: p.isCritical ? 24 : 18,
+                          color: _heatColor(p).withOpacity(0.32),
+                          borderColor: _heatColor(p),
+                          borderStrokeWidth: 2,
+                        ),
+                    ],
+                  ),
+                  MarkerLayer(
+                    markers: [
+                      for (final p in state.provinces)
+                        Marker(
+                          point: p.location,
+                          width: 78,
+                          height: 36,
+                          child: Container(
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _heatColor(p),
+                              borderRadius: BorderRadius.circular(10),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x33000000),
+                                  blurRadius: 6,
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              '${p.provinceName}\n%${p.fillPercent}',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                height: 1.1,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // İl Stok Kartları & Kritik Alarm Tetikleme
+          LayoutBuilder(
+            builder: (context, box) {
+              final cols = box.maxWidth >= 900
+                  ? 4
+                  : box.maxWidth >= 560
+                      ? 2
+                      : 1;
+              final w = (box.maxWidth - (cols - 1) * 10) / cols;
+              return Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final p in sortedProvinces)
+                    SizedBox(
+                      width: w,
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      p.provinceName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '%${p.fillPercent}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 16,
+                                      color: _heatColor(p),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                '${p.region} • ${p.activeHospitals} Hastane • ${p.dailyDonations} ünite/gün',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppTheme.slateMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(99),
+                                child: LinearProgressIndicator(
+                                  value: p.fillPercent / 100.0,
+                                  minHeight: 7,
+                                  backgroundColor: const Color(0xFFF1ECEF),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    _heatColor(p),
+                                  ),
+                                ),
+                              ),
+                              if (p.criticalGroups.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Kritik: ${p.criticalGroups.join(", ")}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primaryRedDark,
+                                  ),
+                                ),
+                              ],
+                              if (p.isCritical) ...[
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => ref
+                                        .read(ministryCommandProvider.notifier)
+                                        .sendRegionalAlert(p.provinceName),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppTheme.primaryRed,
+                                      side: const BorderSide(
+                                        color: AppTheme.primaryRed,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.campaign_outlined,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Kritik Alarm Yay'),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+
+          const SizedBox(height: 22),
+          // Mobil Kan Bağış Araçları (Kan Otobüsü)
+          const SizedBox(height: 22),
+          // Soğuk Zincir Sıcaklık Takip Grafiği & İhlal Alarmları (Ulusal Komuta)
+          const ColdChainMonitorCard(
+            portalLabel: 'Ulusal Komuta Merkezi',
+          ),
+          const SizedBox(height: 22),
+          // Kurumsal Mobil Kan Otobüsü Talepleri Kuyruğu
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Mobil Kan Otobüsü Talepleri Kuyruğu',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningAmber.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  '${campaigns.pendingBusRequestCount} Bekleyen',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.warningAmber,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (campaigns.busRequests.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(14),
+                child: Text(
+                  'Henüz kurumsal mobil kan otobüsü talebi bulunmuyor.',
+                  style: TextStyle(fontSize: 12.5, color: AppTheme.slateMuted),
+                ),
+              ),
+            )
+          else
+            for (final req in campaigns.busRequests)
+              Card(
+                key: Key('ministry_bus_request_card_${req.id}'),
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.directions_bus_outlined,
+                            color: AppTheme.primaryRed,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${req.institutionName} (${req.city})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                Text(
+                                  '${req.campusAddress} • Yetkili: ${req.contactNameMasked} (${req.contactPhoneMasked}) • ~${req.estimatedDonors} bağışçı',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.slateMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryRed.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              req.status.label,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.primaryRed,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ElevatedButton.icon(
+                            key: Key('ministry_bus_approve_${req.id}'),
+                            onPressed: () {
+                              ref
+                                  .read(campaignsProvider.notifier)
+                                  .updateBusRequestStatus(
+                                    requestId: req.id,
+                                    status: MobileBusRequestStatus.approved,
+                                  );
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.successGreen,
+                            ),
+                            icon: const Icon(Icons.check, size: 16),
+                            label: const Text('Onayla'),
+                          ),
+                          OutlinedButton.icon(
+                            key: Key('ministry_bus_plan_${req.id}'),
+                            onPressed: () {
+                              ref
+                                  .read(campaignsProvider.notifier)
+                                  .updateBusRequestStatus(
+                                    requestId: req.id,
+                                    status: MobileBusRequestStatus.planned,
+                                  );
+                            },
+                            icon: const Icon(Icons.event_available, size: 16),
+                            label: const Text('Planla'),
+                          ),
+                          TextButton.icon(
+                            key: Key('ministry_bus_reject_${req.id}'),
+                            onPressed: () {
+                              ref
+                                  .read(campaignsProvider.notifier)
+                                  .updateBusRequestStatus(
+                                    requestId: req.id,
+                                    status: MobileBusRequestStatus.rejected,
+                                  );
+                            },
+                            icon: const Icon(
+                              Icons.close,
+                              size: 16,
+                              color: AppTheme.primaryRedDark,
+                            ),
+                            label: const Text(
+                              'Reddet',
+                              style: TextStyle(color: AppTheme.primaryRedDark),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          const SizedBox(height: 12),
+          const Text(
+            'Mobil Kan Bağış Araçları (Kan Otobüsü Filosu)',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 10),
+          for (final bus in state.bloodBuses)
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: bus.isActive
+                              ? const Color(0xFFFDECEE)
+                              : const Color(0xFFF1ECEF),
+                          child: Icon(
+                            Icons.directions_bus_filled_outlined,
+                            color: bus.isActive
+                                ? AppTheme.primaryRed
+                                : AppTheme.slateMuted,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${bus.plateCode} • ${bus.city} / ${bus.district}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              Text(
+                                '${bus.routeNote} • Yoğunluk: %${bus.occupancyPercent}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.slateMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: bus.isActive,
+                          activeColor: AppTheme.primaryRed,
+                          onChanged: (_) => ref
+                              .read(ministryCommandProvider.notifier)
+                              .toggleBusActive(bus.id),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: bus.occupancyPercent / 100.0,
+                              minHeight: 6,
+                              backgroundColor: const Color(0xFFF1ECEF),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                bus.occupancyPercent > 75
+                                    ? AppTheme.warningAmber
+                                    : AppTheme.successGreen,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        TextButton.icon(
+                          onPressed: () => _editBusRoute(context, ref, bus),
+                          icon: const Icon(Icons.edit_location_alt_outlined,
+                              size: 18),
+                          label: const Text('Rota Yönet'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kpi(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0x1CFFFFFF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0x28FFFFFF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          Text(
+            label,
+            style: const TextStyle(color: Color(0xFFEAD4D9), fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+}

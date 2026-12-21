@@ -3,9 +3,11 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../models/blood_request_model.dart';
 import '../providers/emergency_request_provider.dart';
 
-/// Adım 2: Otomatik GPS veya OpenStreetMap üzerinden dokunarak konum doğrulama.
+/// Adım 2: Hastane Adı, Bölüm, Hasta Protokol/Barkod Numarası (zorunlu)
+/// ve GPS / harita konum doğrulama.
 class Step2LocationVerify extends ConsumerStatefulWidget {
   const Step2LocationVerify({super.key});
 
@@ -17,6 +19,7 @@ class Step2LocationVerify extends ConsumerStatefulWidget {
 class _Step2LocationVerifyState extends ConsumerState<Step2LocationVerify> {
   final MapController _pickerMapController = MapController();
   late final TextEditingController _hospitalController;
+  late final TextEditingController _protocolController;
   late final TextEditingController _areaController;
 
   @override
@@ -24,6 +27,7 @@ class _Step2LocationVerifyState extends ConsumerState<Step2LocationVerify> {
     super.initState();
     final initial = ref.read(emergencyRequestWizardProvider);
     _hospitalController = TextEditingController(text: initial.hospitalName);
+    _protocolController = TextEditingController(text: initial.protocolNo);
     _areaController = TextEditingController(text: initial.approximateArea);
   }
 
@@ -31,6 +35,7 @@ class _Step2LocationVerifyState extends ConsumerState<Step2LocationVerify> {
   void dispose() {
     _pickerMapController.dispose();
     _hospitalController.dispose();
+    _protocolController.dispose();
     _areaController.dispose();
     super.dispose();
   }
@@ -39,6 +44,9 @@ class _Step2LocationVerifyState extends ConsumerState<Step2LocationVerify> {
   Widget build(BuildContext context) {
     final selectedLocation = ref.watch(
       emergencyRequestWizardProvider.select((s) => s.selectedLocation),
+    );
+    final selectedDepartment = ref.watch(
+      emergencyRequestWizardProvider.select((s) => s.department),
     );
     final isGpsVerified = ref.watch(
       emergencyRequestWizardProvider.select((s) => s.isGpsVerified),
@@ -52,13 +60,57 @@ class _Step2LocationVerifyState extends ConsumerState<Step2LocationVerify> {
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         Text(
-          'Hastane / Konum Doğrulama',
+          'Hastane, Bölüm & Protokol Doğrulama',
           style: Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'GPS ile otomatik doğrulayabilir veya harita üzerinde ilgili hastaneye dokunarak konum seçebilirsiniz.',
+          'Sahte talepleri engellemek için Hastane Adı, Bölüm ve Hasta Protokol/Barkod Numarası zorunludur. Talep hastane onayı sonrası yayına alınır.',
           style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          key: const Key('request_hospital_field'),
+          controller: _hospitalController,
+          onChanged: notifier.setHospitalName,
+          decoration: const InputDecoration(
+            labelText: 'Hastane veya Kan Merkezi Adı *',
+            hintText: 'Örn. İstanbul Tıp Fakültesi Hastanesi',
+            prefixIcon: Icon(Icons.local_hospital_outlined),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        DropdownButtonFormField<String>(
+          key: const Key('request_department_dropdown'),
+          value: kHospitalDepartments.contains(selectedDepartment)
+              ? selectedDepartment
+              : kHospitalDepartments.first,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Bölüm / Servis *',
+            prefixIcon: Icon(Icons.medical_services_outlined),
+          ),
+          items: [
+            for (final dept in kHospitalDepartments)
+              DropdownMenuItem(value: dept, child: Text(dept)),
+          ],
+          onChanged: (value) {
+            if (value != null) notifier.setDepartment(value);
+          },
+        ),
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          key: const Key('request_protocol_field'),
+          controller: _protocolController,
+          textCapitalization: TextCapitalization.characters,
+          onChanged: notifier.setProtocolNo,
+          decoration: const InputDecoration(
+            labelText: 'Hasta Protokol / Barkod Numarası *',
+            hintText: 'Örn. PRT-2026-9045',
+            helperText:
+                'Hastane onayı için zorunludur; kamuya KVKK maskeli gösterilir.',
+            prefixIcon: Icon(Icons.qr_code_2_outlined),
+          ),
         ),
         const SizedBox(height: AppSpacing.md),
         SizedBox(
@@ -98,7 +150,7 @@ class _Step2LocationVerifyState extends ConsumerState<Step2LocationVerify> {
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: SizedBox(
-            height: 210,
+            height: 200,
             child: Stack(
               children: [
                 FlutterMap(
@@ -155,16 +207,6 @@ class _Step2LocationVerifyState extends ConsumerState<Step2LocationVerify> {
                 ),
               ],
             ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        TextField(
-          controller: _hospitalController,
-          onChanged: notifier.setHospitalName,
-          decoration: const InputDecoration(
-            labelText: 'Hastane veya Kan Merkezi Adı',
-            hintText: 'Örn. İstanbul Tıp Fakültesi Hastanesi',
-            prefixIcon: Icon(Icons.local_hospital_outlined),
           ),
         ),
         const SizedBox(height: AppSpacing.md),

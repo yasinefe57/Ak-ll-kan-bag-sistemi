@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import math
 from typing import Optional
 
@@ -36,6 +37,7 @@ class DonorRecord(BaseModel):
     days_since_last_donation: int
     response_rate: float
     is_available: bool = True
+    calls_last_7_days: int = 0
     phone_number: str = Field(default="+905550000000", exclude=True)
     address: str = Field(default="Gizli Adres", exclude=True)
 
@@ -47,6 +49,17 @@ class BloodRequestRecord(BaseModel):
     latitude: float
     longitude: float
     hospital_name: str
+    department: str = "Acil Servis (Kırmızı Alan)"
+    protocol_no: str = ""
+    requester_email: str = "hospital@kanbagisi.org"
+    verification_status: str = "verified_institutional"
+    verified_badge: Optional[str] = "Doğrulanmış Kurumsal Talep"
+    sms_otp_verified: bool = True
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    last_renewed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    report_count: int = 0
+    reported_by: list[str] = Field(default_factory=list)
+    rejection_reason: Optional[str] = None
 
 
 class DonorMatchItem(BaseModel):
@@ -57,8 +70,18 @@ class DonorMatchItem(BaseModel):
     blood_type: str
     distance_km: float
     distance_label: str
+    eta_minutes: int
+    wave: int
+    wave_label: str
+    calls_last_7_days: int
     match_score: float
     score_label: str
+
+
+class WaveSummary(BaseModel):
+    wave_1_count: int
+    wave_2_count: int
+    active_wave: int
 
 
 class EmptyStateInfo(BaseModel):
@@ -77,6 +100,7 @@ class PaginatedMatchesResponse(BaseModel):
     total_matches: int
     total_pages: int
     items: list[DonorMatchItem]
+    wave_summary: WaveSummary
     empty_state: Optional[EmptyStateInfo] = None
 
 
@@ -153,12 +177,14 @@ SAMPLE_DONORS: list[DonorRecord] = [
 async def get_request_matches(
     request_id: int,
     radius_km: float = Query(default=15.0, ge=1.0, le=100.0),
+    wave: Optional[int] = Query(default=None, ge=1, le=2),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=50),
 ) -> PaginatedMatchesResponse:
     """
     Acil kan talebi için Bounding-Box + Haversine ile yakın bağışçıları filtreler,
-    Scikit-learn tabanlı AI skorlama ile sıralar ve sayfalı olarak döndürür.
+    Scikit-learn tabanlı AI skorlama ve kademeli dalga (1. Dalga 0-5 km, 2. Dalga 5-15 km)
+    planlamasıyla sıralar ve sayfalı olarak döndürür.
     """
     req = SAMPLE_REQUESTS.get(request_id)
     if req is None:
@@ -184,11 +210,17 @@ async def get_request_matches(
             days_since_last_donation=donor.days_since_last_donation,
             response_rate=donor.response_rate,
             is_available=donor.is_available,
+            calls_last_7_days=donor.calls_last_7_days,
+            exact_blood_match=(donor.blood_type == req.blood_type),
         )
         for donor, distance_km in nearby
     ]
 
-    scored = _matcher.score_candidates(candidates, urgency=req.urgency)
+    all_scored = _matcher.score_candidates(candidates, urgency=req.urgency)
+    wave_1_count = sum(1 for m in all_scored if m.wave == 1)
+    wave_2_count = sum(1 for m in all_scored if m.wave == 2)
+
+    scored = [m for m in all_scored if wave is None or m.wave == wave]
     total_matches = len(scored)
     total_pages = math.ceil(total_matches / page_size) if total_matches > 0 else 0
 
@@ -201,6 +233,10 @@ async def get_request_matches(
             blood_type=m.blood_type,
             distance_km=m.distance_km,
             distance_label=f"{m.distance_km:.1f} km",
+            eta_minutes=m.eta_minutes,
+            wave=m.wave,
+            wave_label="1. Dalga (0–5 km)" if m.wave == 1 else "2. Dalga (5–15 km)",
+            calls_last_7_days=m.calls_last_7_days,
             match_score=m.match_score,
             score_label=f"%{round(m.match_score)} Uygun",
         )
@@ -229,5 +265,10 @@ async def get_request_matches(
         total_matches=total_matches,
         total_pages=total_pages,
         items=page_items,
+        wave_summary=WaveSummary(
+            wave_1_count=wave_1_count,
+            wave_2_count=wave_2_count,
+            active_wave=wave or (1 if wave_1_count > 0 else 2),
+        ),
         empty_state=empty_state,
     )

@@ -3,6 +3,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from app.core.config import settings
@@ -31,6 +32,13 @@ app = FastAPI(
     description="Yapay Zeka Destekli Akıllı Kan Bağışı Uygulaması Backend API",
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.add_middleware(ObservabilityMiddleware)
 
 app.include_router(auth_router)

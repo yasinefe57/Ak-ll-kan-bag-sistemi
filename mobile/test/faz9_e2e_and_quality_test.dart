@@ -80,7 +80,7 @@ void main() {
           hospitalName: 'İstanbul Eğitim ve Araştırma Hastanesi',
           approximateArea: 'Fatih Bölgesi',
           distanceKm: 1.8,
-          createdAt: DateTime(2026, 12, 19, 12, 0),
+          receivedAt: DateTime(2026, 12, 19, 12, 0),
         );
 
         await tester.pumpWidget(
@@ -163,7 +163,7 @@ void main() {
           hospitalName: 'Ankara Şehir Hastanesi',
           approximateArea: 'Çankaya Bölgesi',
           distanceKm: 3.2,
-          createdAt: DateTime(2026, 12, 19, 13, 0),
+          receivedAt: DateTime(2026, 12, 19, 13, 0),
         );
 
         await tester.pumpWidget(
@@ -225,10 +225,18 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Devam Et (2/3)'), findsOneWidget);
 
-          // Adım 2 -> Adım 3
+          // Adım 2: Zorunlu Hasta Protokol/Barkod Numarası girilip Adım 3'e geçilir
+          final protocolField = find.byKey(const Key('request_protocol_field'));
+          await tester.scrollUntilVisible(
+            protocolField,
+            150,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.enterText(protocolField, 'PRT-2026-9045');
+          await tester.pump();
           await tester.tap(find.text('Devam Et (2/3)'));
           await tester.pumpAndSettle();
-          expect(find.text('Acil Çağrıyı Başlat'), findsOneWidget);
+          expect(find.text('Hastane Onayına Gönder'), findsOneWidget);
 
           expect(tester.takeException(), isNull);
         },

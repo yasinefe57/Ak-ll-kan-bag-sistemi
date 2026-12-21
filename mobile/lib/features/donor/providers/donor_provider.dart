@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../auth/models/auth_models.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../models/donor_models.dart';
 import '../repositories/donor_repository.dart';
 
@@ -42,16 +44,21 @@ class DonorDashboardState {
 }
 
 class DonorDashboardNotifier extends StateNotifier<DonorDashboardState> {
-  DonorDashboardNotifier(this._repository) : super(const DonorDashboardState());
+  DonorDashboardNotifier(this._repository, {this.currentUser})
+      : super(const DonorDashboardState());
 
   final DonorRepository _repository;
+  final AuthUser? currentUser;
 
   Future<void> loadDashboard({bool forceRefresh = false}) async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final bundle = await _repository.fetchDashboard(
         forceRefresh: forceRefresh,
+        fallbackName: currentUser?.fullName,
+        fallbackBloodGroup: currentUser?.bloodGroup,
       );
+      if (!mounted) return;
       state = state.copyWith(
         profile: bundle.profile,
         history: bundle.history,
@@ -59,6 +66,7 @@ class DonorDashboardNotifier extends StateNotifier<DonorDashboardState> {
         isLoading: false,
       );
     } catch (_) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage:
@@ -106,5 +114,9 @@ class DonorDashboardNotifier extends StateNotifier<DonorDashboardState> {
 
 final donorDashboardProvider =
     StateNotifierProvider<DonorDashboardNotifier, DonorDashboardState>((ref) {
-  return DonorDashboardNotifier(ref.watch(donorRepositoryProvider));
+  final user = ref.watch(authProvider.select((s) => s.user));
+  return DonorDashboardNotifier(
+    ref.watch(donorRepositoryProvider),
+    currentUser: user,
+  );
 });

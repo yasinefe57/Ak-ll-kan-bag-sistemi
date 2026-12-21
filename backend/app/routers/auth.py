@@ -25,6 +25,7 @@ class _StoredUser:
     full_name: str
     role: UserRole
     password_hash: str
+    blood_group: str | None = None
 
 
 # Bellek içi kullanıcı deposu (test ve hızlı prototip için; prod ortamında DB oturumuna bağlanır)
@@ -34,22 +35,25 @@ _USERS: dict[str, _StoredUser] = {}
 def seed_default_users() -> None:
     """Varsayılan rol hesaplarını yalnızca eksikse oluşturur."""
     defaults = [
-        ("donor@kanbagisi.org", "Örnek Bağışçı", UserRole.DONOR, "Donor1234!"),
-        ("hospital@kanbagisi.org", "İstanbul Şehir Hastanesi", UserRole.HOSPITAL, "Hospital1234!"),
-        ("admin@kanbagisi.org", "Sistem Yöneticisi", UserRole.ADMIN, "Admin1234!"),
-        ("patient@kanbagisi.org", "Örnek Hasta", UserRole.PATIENT, "Patient1234!"),
+        ("donor@kanbagisi.org", "Örnek Bağışçı", UserRole.DONOR, "Donor1234!", "0-"),
+        ("hospital@kanbagisi.org", "İstanbul Şehir Hastanesi", UserRole.HOSPITAL, "Hospital1234!", None),
+        ("admin@kanbagisi.org", "Sistem Yöneticisi", UserRole.ADMIN, "Admin1234!", None),
+        ("patient@kanbagisi.org", "Örnek Hasta", UserRole.PATIENT, "Patient1234!", "A+"),
     ]
-    for email, full_name, role, raw_pwd in defaults:
+    for email, full_name, role, raw_pwd, blood_group in defaults:
         if email not in _USERS:
             _USERS[email] = _StoredUser(
                 email=email,
                 full_name=full_name,
                 role=role,
                 password_hash=hash_password(raw_pwd),
+                blood_group=blood_group,
             )
 
 
 seed_default_users()
+
+_VALID_BLOOD_GROUPS = {"0+", "0-", "A+", "A-", "B+", "B-", "AB+", "AB-"}
 
 
 class RegisterRequest(BaseModel):
@@ -57,6 +61,7 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     full_name: str = Field(..., min_length=2, max_length=150)
     role: UserRole = UserRole.DONOR
+    blood_group: str | None = Field(default=None, max_length=5)
 
     @field_validator("email")
     @classmethod
@@ -73,11 +78,22 @@ class RegisterRequest(BaseModel):
             raise ValueError("Yönetici rolü doğrudan kayıt ile seçilemez.")
         return v
 
+    @field_validator("blood_group")
+    @classmethod
+    def validate_blood_group(cls, v: str | None) -> str | None:
+        if v is None or v.strip() == "":
+            return None
+        normalized = v.strip().upper().replace("O", "0")
+        if normalized not in _VALID_BLOOD_GROUPS:
+            raise ValueError("Geçerli bir kan grubu seçiniz (ör. A+, 0-).")
+        return normalized
+
 
 class UserPublicResponse(BaseModel):
     email: str
     full_name: str
     role: UserRole
+    blood_group: str | None = None
 
 
 class LoginRequest(BaseModel):
@@ -89,6 +105,8 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     role: UserRole
+    full_name: str | None = None
+    blood_group: str | None = None
 
 
 @router.post(
@@ -109,9 +127,15 @@ async def register(payload: RegisterRequest) -> UserPublicResponse:
         full_name=payload.full_name.strip(),
         role=payload.role,
         password_hash=hash_password(payload.password),
+        blood_group=payload.blood_group,
     )
     _USERS[payload.email] = user
-    return UserPublicResponse(email=user.email, full_name=user.full_name, role=user.role)
+    return UserPublicResponse(
+        email=user.email,
+        full_name=user.full_name,
+        role=user.role,
+        blood_group=user.blood_group,
+    )
 
 
 @router.post(
@@ -129,7 +153,12 @@ async def login(payload: LoginRequest) -> TokenResponse:
         )
 
     token = create_access_token(subject=user.email, role=user.role)
-    return TokenResponse(access_token=token, role=user.role)
+    return TokenResponse(
+        access_token=token,
+        role=user.role,
+        full_name=user.full_name,
+        blood_group=user.blood_group,
+    )
 
 
 @router.get("/me", response_model=UserPublicResponse)
@@ -141,4 +170,9 @@ async def me(current_user: AuthenticatedUser = Depends(get_current_user)) -> Use
             full_name=current_user.email,
             role=current_user.role,
         )
-    return UserPublicResponse(email=user.email, full_name=user.full_name, role=user.role)
+    return UserPublicResponse(
+        email=user.email,
+        full_name=user.full_name,
+        role=user.role,
+        blood_group=user.blood_group,
+    )

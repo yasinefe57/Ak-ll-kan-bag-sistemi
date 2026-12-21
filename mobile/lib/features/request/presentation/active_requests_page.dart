@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/security/privacy_masker.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/empty_state_card.dart';
 import '../../../core/widgets/skeleton_widgets.dart';
@@ -8,6 +9,8 @@ import '../models/blood_request_model.dart';
 import '../providers/emergency_request_provider.dart';
 
 /// Sayfalı (paginated) ve yerel önbellekli (cached) aktif acil kan talepleri ekranı.
+/// Yalnızca "Doğrulanmış Kurumsal Talep" rozetine sahip ve 3 rapora ulaşmamış
+/// talepleri listeler; "Şüpheli Talep Bildir" aksiyonunu sunar.
 class ActiveRequestsPage extends ConsumerStatefulWidget {
   const ActiveRequestsPage({
     super.key,
@@ -27,6 +30,36 @@ class _ActiveRequestsPageState extends ConsumerState<ActiveRequestsPage> {
     Future.microtask(() {
       ref.read(activeRequestsProvider.notifier).loadInitial();
     });
+  }
+
+  void _reportSuspicious(BloodRequestItem item) {
+    try {
+      final updated = ref
+          .read(requestModerationProvider.notifier)
+          .reportSuspiciousRequest(requestId: item.id);
+      if (!mounted) return;
+      final isHidden = updated.verificationStatus ==
+          RequestVerificationStatus.hiddenSuspicious;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor:
+              isHidden ? AppTheme.primaryRedDark : AppTheme.warningAmber,
+          content: Text(
+            isHidden
+                ? 'Talep 3 şüpheli bildirime ulaştığı için otomatik gizlendi ve Audit Log\'a kaydedildi.'
+                : 'Şüpheli talep bildirildi (${updated.reportCount}/3). Denetim günlüğüne kaydedildi.',
+          ),
+        ),
+      );
+    } on RequestPolicyException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.darkNavy,
+          content: Text(e.message),
+        ),
+      );
+    }
   }
 
   @override
@@ -82,9 +115,9 @@ class _ActiveRequestsPageState extends ConsumerState<ActiveRequestsPage> {
               : items.isEmpty
                   ? EmptyStateCard(
                       icon: Icons.bloodtype_outlined,
-                      title: 'Aktif Acil Talep Bulunamadı',
+                      title: 'Aktif Doğrulanmış Talep Bulunamadı',
                       description: selectedGroup == null
-                          ? 'Şu anda açık acil kan talebi bulunmuyor. İhtiyaç halinde 3 adımda yeni çağrı başlatabilirsiniz.'
+                          ? 'Şu anda yayında doğrulanmış acil kan talebi bulunmuyor. İhtiyaç halinde 3 adımda yeni çağrı başlatabilirsiniz.'
                           : '$selectedGroup kan grubu için aktif çağrı bulunmuyor. Filtreyi temizleyebilir veya yeni talep oluşturabilirsiniz.',
                       actionLabel: selectedGroup == null
                           ? 'Acil Talep Oluştur'
@@ -129,7 +162,11 @@ class _ActiveRequestsPageState extends ConsumerState<ActiveRequestsPage> {
                             );
                           }
 
-                          return _BloodRequestCard(item: items[index]);
+                          return _BloodRequestCard(
+                            item: items[index],
+                            onReportSuspicious: () =>
+                                _reportSuspicious(items[index]),
+                          );
                         },
                       ),
                     ),
@@ -178,9 +215,13 @@ class _GroupFilterChip extends StatelessWidget {
 }
 
 class _BloodRequestCard extends StatelessWidget {
-  const _BloodRequestCard({required this.item});
+  const _BloodRequestCard({
+    required this.item,
+    required this.onReportSuspicious,
+  });
 
   final BloodRequestItem item;
+  final VoidCallback onReportSuspicious;
 
   @override
   Widget build(BuildContext context) {
@@ -193,73 +234,155 @@ class _BloodRequestCard extends StatelessWidget {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
-        child: Row(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: AppTheme.primaryRed.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Center(
-                child: Text(
-                  item.bloodGroup,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.primaryRed,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryRed.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Center(
+                    child: Text(
+                      item.bloodGroup,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryRed,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: urgencyColor.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          item.urgency.label,
-                          style: TextStyle(
-                            color: urgencyColor,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Text(
-                        '${item.unitsNeeded} Ünite',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.w600,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            key: Key('verified_institutional_badge_${item.id}'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
                             ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.successGreen.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.verified_rounded,
+                                  size: 13,
+                                  color: AppTheme.successGreen,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Doğrulanmış Kurumsal Talep',
+                                  style: TextStyle(
+                                    color: AppTheme.successGreen,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: urgencyColor.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              item.urgency.label,
+                              style: TextStyle(
+                                color: urgencyColor,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${item.unitsNeeded} Ünite',
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: AppSpacing.xs + 2),
+                      Text(
+                        item.hospitalName,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${item.department} • ${item.approximateArea}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      if (item.protocolNo.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'Protokol: ${PrivacyMasker.maskProtocolNo(item.protocolNo)}',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ],
                     ],
                   ),
-                  const SizedBox(height: AppSpacing.xs + 2),
-                  Text(
-                    item.hospitalName,
-                    style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (item.reportCount > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      'Bildirim: ${item.reportCount}/3',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.warningAmber,
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    item.approximateArea,
-                    style: Theme.of(context).textTheme.bodySmall,
+                TextButton.icon(
+                  key: Key('report_suspicious_btn_${item.id}'),
+                  onPressed: onReportSuspicious,
+                  icon: const Icon(
+                    Icons.flag_outlined,
+                    size: 16,
+                    color: AppTheme.primaryRedDark,
                   ),
-                ],
-              ),
+                  label: const Text(
+                    'Şüpheli Talep Bildir',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.primaryRedDark,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

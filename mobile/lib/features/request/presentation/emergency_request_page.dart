@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../../auth/widgets/edevlet_login_sheet.dart';
 import '../providers/emergency_request_provider.dart';
 import '../widgets/step1_blood_urgency.dart';
 import '../widgets/step2_location_verify.dart';
@@ -10,8 +12,8 @@ import '../widgets/step_progress_header.dart';
 
 /// 3 Adım Kuralına uygun Acil Kan Talebi oluşturma ekranı:
 /// Adım 1: Kan grubu ve aciliyet seviyesi
-/// Adım 2: Konum doğrulama (GPS veya haritadan seçim)
-/// Adım 3: Onay ve acil çağrıyı başlatma
+/// Adım 2: Hastane adı, bölüm, protokol/barkod no & konum doğrulama
+/// Adım 3: 6 haneli SMS OTP doğrulaması ve Hastane Onayına (Pending) gönderme
 class EmergencyRequestPage extends ConsumerWidget {
   const EmergencyRequestPage({
     super.key,
@@ -22,6 +24,7 @@ class EmergencyRequestPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authProvider.select((s) => s.user));
     final currentStep = ref.watch(
       emergencyRequestWizardProvider.select((s) => s.currentStep),
     );
@@ -33,6 +36,9 @@ class EmergencyRequestPage extends ConsumerWidget {
     );
     final notifier = ref.read(emergencyRequestWizardProvider.notifier);
 
+    final isInstitutional = user?.role.isInstitutional ?? false;
+    final needsEdevletVerification =
+        !isInstitutional && !(user?.isEdevletVerified ?? false);
     final isLastStep = currentStep == EmergencyRequestWizardState.totalSteps - 1;
 
     return Scaffold(
@@ -42,6 +48,48 @@ class EmergencyRequestPage extends ConsumerWidget {
       body: Column(
         children: [
           StepProgressHeader(currentStep: currentStep),
+          if (needsEdevletVerification)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+                0,
+              ),
+              child: Material(
+                key: const Key('edevlet_required_banner'),
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.sm + 4),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.verified_user_outlined,
+                        color: AppTheme.warningAmber,
+                        size: 22,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      const Expanded(
+                        child: Text(
+                          'Sadece e-Devlet / e-Nabız (simülasyon) ile doğrulanmış hesaplar acil kan talebi açabilir.',
+                          style: TextStyle(
+                            color: AppTheme.darkNavy,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        key: const Key('request_verify_edevlet_btn'),
+                        onPressed: () => showEdevletLoginSheet(context, ref),
+                        child: const Text('Doğrula'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           if (errorMessage != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -109,6 +157,7 @@ class EmergencyRequestPage extends ConsumerWidget {
                   Expanded(
                     flex: 2,
                     child: ElevatedButton.icon(
+                      key: const Key('emergency_wizard_primary_btn'),
                       onPressed: isSubmitting
                           ? null
                           : () async {
@@ -121,9 +170,13 @@ class EmergencyRequestPage extends ConsumerWidget {
                               if (created != null && context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    backgroundColor: AppTheme.successGreen,
+                                    backgroundColor: created.isPendingApproval
+                                        ? AppTheme.warningAmber
+                                        : AppTheme.successGreen,
                                     content: Text(
-                                      'Acil ${created.bloodGroup} kan çağrısı başlatıldı! Yakın uyumlu bağışçılar bilgilendiriliyor.',
+                                      created.isPendingApproval
+                                          ? 'Talebiniz alındı ve "Hastane Onayı Bekliyor (Pending)" kuyruğuna iletildi. Hastane onayı sonrası yayına alınacaktır.'
+                                          : 'Doğrulanmış Kurumsal ${created.bloodGroup} kan çağrısı başlatıldı!',
                                     ),
                                   ),
                                 );
@@ -146,14 +199,16 @@ class EmergencyRequestPage extends ConsumerWidget {
                             )
                           : Icon(
                               isLastStep
-                                  ? Icons.campaign_outlined
+                                  ? Icons.verified_outlined
                                   : Icons.arrow_forward,
                             ),
                       label: Text(
                         isSubmitting
-                            ? 'Çağrı Başlatılıyor...'
+                            ? 'Gönderiliyor...'
                             : isLastStep
-                                ? 'Acil Çağrıyı Başlat'
+                                ? (isInstitutional
+                                    ? 'Kurumsal Çağrıyı Yayınla'
+                                    : 'Hastane Onayına Gönder')
                                 : 'Devam Et (${currentStep + 1}/3)',
                       ),
                     ),
