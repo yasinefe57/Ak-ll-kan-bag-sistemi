@@ -6,7 +6,6 @@ import 'package:akilli_kan_bagisi/core/security/audit_log.dart';
 import 'package:akilli_kan_bagisi/features/hospital/models/lookback_recall_models.dart';
 import 'package:akilli_kan_bagisi/features/hospital/services/lookback_recall_service.dart';
 import 'package:akilli_kan_bagisi/features/hospital/widgets/lookback_recall_panel.dart';
-import 'package:akilli_kan_bagisi/features/ministry/models/siem_zerotrust_models.dart';
 import 'package:akilli_kan_bagisi/features/ministry/services/siem_zerotrust_service.dart';
 import 'package:akilli_kan_bagisi/features/ministry/widgets/siem_zerotrust_panel.dart';
 

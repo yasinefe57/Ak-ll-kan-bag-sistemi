@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:akilli_kan_bagisi/core/widgets/qr_code_box.dart';
 import 'package:akilli_kan_bagisi/features/donor/models/donor_models.dart';
 import 'package:akilli_kan_bagisi/features/hemovigilance/models/hemovigilance_models.dart';
-import 'package:akilli_kan_bagisi/features/hemovigilance/presentation/blood_journey_sheet.dart';
 import 'package:akilli_kan_bagisi/features/hemovigilance/services/certificate_pdf_builder.dart';
 
 void main() {
