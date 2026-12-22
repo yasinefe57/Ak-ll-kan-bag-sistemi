@@ -120,6 +120,50 @@ enum AuditAction {
   zeroTrustStepUpVerified(
     'ZERO_TRUST_STEP_UP',
     'Zero-Trust Adım-Yükseltme (Step-Up) Doğrulandı',
+  ),
+  liveShareCardGenerated(
+    'CANLI_PAYLASIM_KARTI',
+    'Canlı Acil Paylaşım Kartı Üretildi',
+  ),
+  liveShareAutoClosed(
+    'CANLI_PAYLASIM_KAPANDI',
+    'Hedef Doldu — Talep Kapandı ve İletişim Gizlendi',
+  ),
+  surgeryExchangeCodeCreated(
+    'AMELIYAT_TAKAS_KODU',
+    'Planlı Ameliyat Takas Kodu Üretildi',
+  ),
+  surgeryExchangeRedeemed(
+    'AMELIYAT_TAKAS_ESLESTI',
+    'Şehirler Arası Takas Bağışı Kotadan Düşüldü',
+  ),
+  plateletVigilScheduleCreated(
+    'UMUT_NOBETI_TAKVIM',
+    'Umut Nöbeti Trombosit Takvimi Açıldı',
+  ),
+  plateletVigilDayClaimed(
+    'UMUT_NOBETI_KATILIM',
+    'Umut Nöbeti Günü Seçildi ve Hatırlatma Planlandı',
+  ),
+  centralSupplyRequested(
+    'MERKEZI_TEDARIK_TALEBI',
+    'Merkezi Sarf/Kit Tedarik Talebi Oluşturuldu',
+  ),
+  centralSupplyStatusUpdated(
+    'TEDARIK_DURUM_GUNCELLENDI',
+    'Merkezi Tedarik Talebi Durumu Güncellendi',
+  ),
+  iso15189DeviceBlocked(
+    'ISO15189_CIHAZ_BLOKAJ',
+    'ISO 15189 Kalibrasyon Süresi Geçti — Cihaz Kısıtlandı',
+  ),
+  iso15189CalibrationRenewed(
+    'ISO15189_KALIBRASYON_YENILENDI',
+    'ISO 15189 Cihaz Kalibrasyonu Yenilendi',
+  ),
+  drFailoverDrillExecuted(
+    'DR_FAILOVER_TATBIKAT',
+    'Aktif-Aktif Veri Merkezi Failover Tatbikatı Tamamlandı',
   );
 
   const AuditAction(this.code, this.label);

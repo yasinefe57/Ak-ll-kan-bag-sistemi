@@ -5,6 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../eligibility/models/donation_types.dart';
 import '../../eligibility/widgets/pre_donation_screening_sheet.dart';
+import '../../hospital/services/surgery_exchange_service.dart';
 import '../models/blood_bank_models.dart';
 import '../providers/blood_bank_provider.dart';
 
@@ -61,10 +62,17 @@ class _AppointmentSlotSheet extends ConsumerStatefulWidget {
 }
 
 class _AppointmentSlotSheetState extends ConsumerState<_AppointmentSlotSheet> {
+  final _exchangeCodeCtrl = TextEditingController();
   int _selectedDayOffset = 0;
   String _selectedSlot = _timeSlots.first;
   DonationType _selectedType = DonationType.wholeBlood;
   bool _syncWithMhrs = true;
+
+  @override
+  void dispose() {
+    _exchangeCodeCtrl.dispose();
+    super.dispose();
+  }
 
   String _formatDay(DateTime dt) {
     const days = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -87,6 +95,26 @@ class _AppointmentSlotSheetState extends ConsumerState<_AppointmentSlotSheet> {
 
   void _confirm() {
     final user = ref.read(authProvider).user;
+    final code = _exchangeCodeCtrl.text.trim();
+    if (code.isNotEmpty) {
+      try {
+        ref.read(surgeryExchangeProvider.notifier).redeemExchangeCode(
+              exchangeCode: code,
+              sourceCity: widget.approximateArea,
+              sourceCenterName: widget.centerName,
+              donorName: user?.fullName ?? 'Gönüllü Bağışçı',
+            );
+      } on SurgeryExchangeException catch (e) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppTheme.primaryRedDark,
+            content: Text(e.message),
+          ),
+        );
+        return;
+      }
+    }
+
     final date = DateTime.now().add(Duration(days: _selectedDayOffset));
     final appointment = ref.read(bloodBankProvider.notifier).bookAppointment(
           centerName: widget.centerName,
@@ -277,6 +305,16 @@ class _AppointmentSlotSheetState extends ConsumerState<_AppointmentSlotSheet> {
               value: _syncWithMhrs,
               activeColor: AppTheme.primaryRed,
               onChanged: (v) => setState(() => _syncWithMhrs = v),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('appointment_exchange_code_field'),
+            controller: _exchangeCodeCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Ameliyat Takas Kodu (Varsa - Şehirler Arası)',
+              hintText: 'Örn. TKS-ANK-2026-4812',
+              prefixIcon: Icon(Icons.swap_horiz_rounded),
             ),
           ),
           const SizedBox(height: 16),

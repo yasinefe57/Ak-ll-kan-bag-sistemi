@@ -1,10 +1,11 @@
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from app.core.config import settings
 from app.core.monitoring import (
@@ -14,10 +15,13 @@ from app.core.monitoring import (
     is_sentry_enabled,
     metrics_collector,
 )
+from app.core.security import AuthenticatedUser, require_roles
+from app.models.user import UserRole
 from app.routers.auth import router as auth_router
 from app.routers.matches import router as matches_router
 from app.routers.requests import router as requests_router
 
+settings.validate_production_security()
 configure_logging(settings.LOG_LEVEL)
 init_sentry(
     dsn=settings.SENTRY_DSN,
@@ -26,19 +30,48 @@ init_sentry(
     release=settings.APP_VERSION,
 )
 
+_is_production = settings.APP_ENV.strip().lower() == "production"
+
 app = FastAPI(
     title="Akıllı Kan Bağışı API",
     version=settings.APP_VERSION,
     description="Yapay Zeka Destekli Akıllı Kan Bağışı Uygulaması Backend API",
+    docs_url=None if _is_production else "/docs",
+    redoc_url=None if _is_production else "/redoc",
+    openapi_url=None if _is_production else "/openapi.json",
 )
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Tüm HTTP yanıtlarına OWASP güvenlik başlıklarını ekler."""
+
+    async def dispatch(
+        self,
+        request: Request,
+        call_next: RequestResponseEndpoint,
+    ) -> Any:
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()"
+        if not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
+            response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
+        if request.url.path.startswith(("/auth", "/requests")):
+            response.headers["Cache-Control"] = "no-store"
+        if _is_production:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return response
+
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(ObservabilityMiddleware)
 
 app.include_router(auth_router)
@@ -51,13 +84,17 @@ async def turkish_validation_exception_handler(
     request: Request,
     exc: RequestValidationError,
 ) -> JSONResponse:
-    """Pydantic doğrulama hatalarını sade Türkçe özet ve alan detaylarıyla döndürür."""
+    """Pydantic doğrulama hatalarını ham girdi sızdırmadan sade Türkçe özetle döndürür."""
+    sanitized_errors = []
+    for err in exc.errors():
+        cleaned = {k: v for k, v in err.items() if k not in {"input", "ctx"}}
+        sanitized_errors.append(cleaned)
     return JSONResponse(
         status_code=422,
         content={
             "message": "Girilen bilgilerde doğrulama hatası var. Lütfen alanları kontrol edin.",
             "request_id": getattr(request.state, "request_id", "-"),
-            "errors": jsonable_encoder(exc.errors()),
+            "errors": jsonable_encoder(sanitized_errors),
         },
     )
 
@@ -77,8 +114,10 @@ async def health_check() -> dict[str, Any]:
 
 
 @app.get("/metrics", tags=["Sistem"], response_class=PlainTextResponse)
-async def metrics() -> PlainTextResponse:
-    """Prometheus uyumlu sistem ve HTTP performans metrikleri."""
+async def metrics(
+    _user: AuthenticatedUser = Depends(require_roles(UserRole.ADMIN)),
+) -> PlainTextResponse:
+    """Prometheus uyumlu sistem ve HTTP performans metrikleri (yalnızca ADMIN)."""
     return PlainTextResponse(
         content=metrics_collector.render_prometheus(),
         media_type="text/plain; version=0.0.4; charset=utf-8",

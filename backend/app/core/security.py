@@ -185,21 +185,50 @@ def require_roles(*allowed_roles: UserRole) -> Callable[..., AuthenticatedUser]:
     return _checker
 
 
+def mask_email(raw_email: str) -> str:
+    """KVKK uyumlu e-posta maskelemesi: 'ahmet@ornek.com' -> 'a***@ornek.com'."""
+    cleaned = raw_email.strip()
+    if "@" not in cleaned:
+        return "***"
+    local, domain = cleaned.split("@", 1)
+    if not local:
+        return f"***@{domain}"
+    return f"{local[0]}***@{domain}"
+
+
 class SlidingWindowRateLimiter:
     """Bellek içi kayan pencere (sliding-window) hız sınırlayıcı."""
 
-    def __init__(self, max_requests: int = 30, window_seconds: int = 60) -> None:
+    def __init__(
+        self,
+        max_requests: int = 30,
+        window_seconds: int = 60,
+        max_keys: int = 10_000,
+    ) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
+        self.max_keys = max_keys
         self._hits: dict[str, deque[float]] = defaultdict(deque)
 
     def reset(self) -> None:
         self._hits.clear()
 
+    def _prune_stale_keys(self, cutoff: float) -> None:
+        stale = [k for k, q in self._hits.items() if not q or q[-1] <= cutoff]
+        for k in stale:
+            del self._hits[k]
+        if len(self._hits) >= self.max_keys:
+            # En eski anahtarı çıkararak bellek taşmasını önle
+            oldest_key = next(iter(self._hits), None)
+            if oldest_key is not None:
+                del self._hits[oldest_key]
+
     def check(self, key: str) -> None:
         now = time.monotonic()
-        bucket = self._hits[key]
         cutoff = now - self.window_seconds
+        if len(self._hits) >= self.max_keys and key not in self._hits:
+            self._prune_stale_keys(cutoff)
+        bucket = self._hits[key]
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
         if len(bucket) >= self.max_requests:
@@ -211,8 +240,52 @@ class SlidingWindowRateLimiter:
         bucket.append(now)
 
 
-auth_rate_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
+class AccountLockoutTracker:
+    """Hesap bazlı brute-force koruması (hatalı giriş kilitlemesi)."""
+
+    def __init__(self, max_failures: int = 5, lockout_seconds: int = 900) -> None:
+        self.max_failures = max_failures
+        self.lockout_seconds = lockout_seconds
+        self._failures: dict[str, deque[float]] = defaultdict(deque)
+        self._locked_until: dict[str, float] = {}
+
+    def reset(self) -> None:
+        self._failures.clear()
+        self._locked_until.clear()
+
+    def check_locked(self, account_key: str) -> None:
+        now = time.monotonic()
+        locked_until = self._locked_until.get(account_key)
+        if locked_until is None:
+            return
+        if now < locked_until:
+            remaining = max(1, int(locked_until - now))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Çok fazla hatalı giriş denemesi. Hesap geçici olarak kilitlendi.",
+                headers={"Retry-After": str(remaining)},
+            )
+        del self._locked_until[account_key]
+        self._failures.pop(account_key, None)
+
+    def record_failure(self, account_key: str) -> None:
+        now = time.monotonic()
+        cutoff = now - self.lockout_seconds
+        bucket = self._failures[account_key]
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        bucket.append(now)
+        if len(bucket) >= self.max_failures:
+            self._locked_until[account_key] = now + self.lockout_seconds
+
+    def record_success(self, account_key: str) -> None:
+        self._failures.pop(account_key, None)
+        self._locked_until.pop(account_key, None)
+
+
+auth_rate_limiter = SlidingWindowRateLimiter(max_requests=10, window_seconds=60)
 request_rate_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
+account_lockout = AccountLockoutTracker(max_failures=5, lockout_seconds=900)
 
 
 def rate_limit_dependency(limiter: SlidingWindowRateLimiter, scope: str) -> Callable[[Request], None]:

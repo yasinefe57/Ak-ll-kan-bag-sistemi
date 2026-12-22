@@ -79,6 +79,14 @@ def test_structured_json_log_formatter() -> None:
 
 
 def test_health_and_prometheus_metrics_endpoints() -> None:
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "admin@kanbagisi.org", "password": "Admin1234!"},
+    )
+    assert login_resp.status_code == 200
+    admin_token = login_resp.json()["access_token"]
+    metrics_collector.reset()
+
     health_resp = client.get("/health")
     assert health_resp.status_code == 200
     health_data = health_resp.json()
@@ -91,7 +99,10 @@ def test_health_and_prometheus_metrics_endpoints() -> None:
     not_found = client.get("/olmayan-uc-nokta")
     assert not_found.status_code == 404
 
-    metrics_resp = client.get("/metrics")
+    metrics_resp = client.get(
+        "/metrics",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
     assert metrics_resp.status_code == 200
     assert "text/plain" in metrics_resp.headers["content-type"]
     body = metrics_resp.text

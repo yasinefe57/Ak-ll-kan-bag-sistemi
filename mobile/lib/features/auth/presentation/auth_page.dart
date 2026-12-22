@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/security/app_security_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../eligibility/models/medical_eligibility.dart';
 import '../../eligibility/providers/eligibility_provider.dart';
@@ -193,12 +194,14 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                                           ),
                                         ),
                                       ],
-                                      const SizedBox(height: AppSpacing.sm + 4),
-                                      _DemoRoleQuickBar(
-                                        onSelect: (role) => ref
-                                            .read(authProvider.notifier)
-                                            .switchDemoRole(role),
-                                      ),
+                                      if (AppSecurityConfig.isDemoModeEnabled) ...[
+                                        const SizedBox(height: AppSpacing.sm + 4),
+                                        _DemoRoleQuickBar(
+                                          onSelect: (role) => ref
+                                              .read(authProvider.notifier)
+                                              .switchDemoRole(role),
+                                        ),
+                                      ],
                                       const SizedBox(height: AppSpacing.sm + 4),
                                       const _SecurityTrustNote(),
                                     ],
@@ -238,12 +241,14 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                                   ),
                                 ),
                               ],
-                              const SizedBox(height: AppSpacing.sm + 4),
-                              _DemoRoleQuickBar(
-                                onSelect: (role) => ref
-                                    .read(authProvider.notifier)
-                                    .switchDemoRole(role),
-                              ),
+                              if (AppSecurityConfig.isDemoModeEnabled) ...[
+                                const SizedBox(height: AppSpacing.sm + 4),
+                                _DemoRoleQuickBar(
+                                  onSelect: (role) => ref
+                                      .read(authProvider.notifier)
+                                      .switchDemoRole(role),
+                                ),
+                              ],
                               const SizedBox(height: AppSpacing.sm + 4),
                               const _SecurityTrustNote(),
                             ],
@@ -590,21 +595,23 @@ class _AuthPageState extends ConsumerState<AuthPage> {
           const SizedBox(height: AppSpacing.sm),
           Row(
             children: [
-              for (var i = 0; i < _selectableRoles.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: _RoleSelectChip(
-                    role: _selectableRoles[i].role,
-                    icon: _selectableRoles[i].icon,
-                    selected: _selectedRole == _selectableRoles[i].role,
-                    onTap: isLoading
-                        ? null
-                        : () => setState(
-                              () => _selectedRole = _selectableRoles[i].role,
-                            ),
+              for (var i = 0; i < _selectableRoles.length; i++)
+                if (AppSecurityConfig.isDemoModeEnabled ||
+                    _selectableRoles[i].role != AuthRole.hospital) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: _RoleSelectChip(
+                      role: _selectableRoles[i].role,
+                      icon: _selectableRoles[i].icon,
+                      selected: _selectedRole == _selectableRoles[i].role,
+                      onTap: isLoading
+                          ? null
+                          : () => setState(
+                                () => _selectedRole = _selectableRoles[i].role,
+                              ),
+                    ),
                   ),
-                ),
-              ],
+                ],
             ],
           ),
           const SizedBox(height: AppSpacing.md),

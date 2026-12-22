@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/security/app_security_config.dart';
 import '../../../core/security/privacy_masker.dart';
 import '../models/auth_models.dart';
 import '../repositories/auth_repository.dart';
@@ -123,7 +124,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// Sunum ve demo kolaylığı için roller arası anlık geçiş sağlar.
+  /// Yalnızca geliştirme/demo modunda aktiftir; canlı derlemede devre dışıdır.
   void switchDemoRole(AuthRole role) {
+    if (!AppSecurityConfig.isDemoModeEnabled) {
+      state = state.copyWith(
+        errorMessage: 'Demo rol değiştirme canlı ortamda devre dışıdır.',
+      );
+      return;
+    }
     final demoUser = switch (role) {
       AuthRole.donor => const AuthUser(
           email: 'donor@kanbagisi.org',
@@ -165,14 +173,21 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// e-Devlet / e-Nabız 2 adımlı doğrulama akışı simülasyonu.
-  /// Gerçek Bakanlık veya e-Devlet API'si çağrılmaz; yalnızca format doğrulaması
-  /// ve KVKK maskeli simülasyon oturumu oluşturur.
+  /// Gerçek Bakanlık veya e-Devlet API'si çağrılmaz; yalnızca geliştirme/demo
+  /// modunda format doğrulaması ve KVKK maskeli simülasyon oturumu oluşturur.
   bool loginWithEdevletSimulation({
     required String tckn,
     required String fullName,
     AuthRole role = AuthRole.donor,
     String? bloodGroup = '0-',
   }) {
+    if (!AppSecurityConfig.isDemoModeEnabled) {
+      state = state.copyWith(
+        errorMessage:
+            'e-Devlet simülasyon girişi canlı ortamda devre dışıdır.',
+      );
+      return false;
+    }
     if (!PrivacyMasker.isValidTurkishId(tckn)) {
       state = state.copyWith(
         errorMessage: 'Geçerli 11 haneli bir T.C. Kimlik Numarası giriniz.',

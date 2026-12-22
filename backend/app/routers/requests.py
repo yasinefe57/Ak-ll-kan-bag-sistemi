@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+from collections import deque
 from datetime import datetime, timedelta, timezone
+import secrets
 from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
+from app.core.config import settings
 from app.core.security import (
     AuthenticatedUser,
+    mask_email,
     rate_limit_dependency,
     request_rate_limiter,
     require_roles,
@@ -37,8 +41,36 @@ COOLDOWN_HOURS = 24
 # KVKK onay kaydı: (request_id, donor_id) -> onaylandı mı
 DONOR_CONSENT_STORE: dict[tuple[int, int], bool] = {}
 
-# Güvenlik ve Anti-Spam Denetim Günlüğü (Audit Log)
-AUDIT_LOG_STORE: list[dict[str, object]] = []
+# Güvenlik ve Anti-Spam Denetim Günlüğü (Audit Log) — sınırlı bellek tamponu
+AUDIT_LOG_STORE: deque[dict[str, object]] = deque(maxlen=1000)
+
+# Üretim ortamında dinamik 6 haneli OTP deposu: email -> (kod, son_gecerlilik)
+_DYNAMIC_OTP_STORE: dict[str, tuple[str, datetime]] = {}
+
+
+def _is_simulated_otp_allowed() -> bool:
+    return (
+        settings.APP_ENV.strip().lower() != "production"
+        and settings.ENABLE_SIMULATED_OTP
+    )
+
+
+def _verify_sms_otp(user_email: str, code: str | None) -> bool:
+    if not code:
+        return False
+    if _is_simulated_otp_allowed() and secrets.compare_digest(code, SIMULATED_SMS_OTP):
+        return True
+    stored = _DYNAMIC_OTP_STORE.get(user_email.lower())
+    if not stored:
+        return False
+    expected_code, expires_at = stored
+    if datetime.now(timezone.utc) > expires_at:
+        _DYNAMIC_OTP_STORE.pop(user_email.lower(), None)
+        return False
+    if secrets.compare_digest(code, expected_code):
+        _DYNAMIC_OTP_STORE.pop(user_email.lower(), None)
+        return True
+    return False
 
 
 def _record_audit(
@@ -49,15 +81,16 @@ def _record_audit(
     target_id: str,
     detail: str,
 ) -> dict[str, object]:
+    masked_actor = actor_email if actor_email == "system" else mask_email(actor_email)
     entry: dict[str, object] = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "action": action,
-        "actor_email": actor_email,
+        "actor_email": masked_actor,
         "actor_role": actor_role,
         "target_id": target_id,
         "detail": detail,
     }
-    AUDIT_LOG_STORE.insert(0, entry)
+    AUDIT_LOG_STORE.appendleft(entry)
     return entry
 
 
@@ -237,7 +270,7 @@ async def create_blood_request(
                 detail="Sadece e-Devlet/e-Nabız (simülasyon) ile doğrulanmış hesaplar acil kan talebi açabilir.",
             )
 
-        if payload.sms_otp_code != SIMULATED_SMS_OTP:
+        if not _verify_sms_otp(user.email, payload.sms_otp_code):
             _record_audit(
                 action="ANTI_SPAM_ENGELI",
                 actor_email=user.email,
@@ -247,7 +280,7 @@ async def create_blood_request(
             )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Talep onayı için geçerli 6 haneli SMS OTP (simülasyon) kodu zorunludur.",
+                detail="Talep onayı için geçerli 6 haneli SMS OTP kodu zorunludur.",
             )
 
         if not payload.department or len(protocol) < 6:
@@ -534,9 +567,10 @@ async def get_audit_logs(
     _user: AuthenticatedUser = Depends(require_roles(UserRole.HOSPITAL, UserRole.ADMIN)),
 ) -> dict[str, object]:
     """Güvenlik ve anti-spam denetim günlüğü kayıtlarını döndürür."""
+    items = list(AUDIT_LOG_STORE)[:50]
     return {
         "total": len(AUDIT_LOG_STORE),
-        "items": AUDIT_LOG_STORE[:50],
+        "items": items,
     }
 
 
@@ -548,15 +582,21 @@ async def get_audit_logs(
 async def respond_to_request(
     request_id: int,
     payload: DonorRespondPayload,
-    _user: AuthenticatedUser = Depends(require_roles(UserRole.DONOR)),
+    user: AuthenticatedUser = Depends(require_roles(UserRole.DONOR)),
 ) -> DonorRespondResponse:
-    """Bağışçının acil çağrıyı kabul/ret etmesi (KVKK: iletişim yalnızca kabulde paylaşılır)."""
+    """Bağışçının acil çağrıyı kabul/ret etmesi (IDOR korumalı + KVKK onay kaydı)."""
     if request_id not in SAMPLE_REQUESTS:
         raise HTTPException(status_code=404, detail="Kan talebi bulunamadı.")
 
     donor = next((d for d in SAMPLE_DONORS if d.donor_id == payload.donor_id), None)
     if donor is None:
         raise HTTPException(status_code=404, detail="Bağışçı kaydı bulunamadı.")
+
+    if donor.email.lower() != user.email.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca kendi bağışçı kaydınız adına yanıt verebilirsiniz.",
+        )
 
     DONOR_CONSENT_STORE[(request_id, donor.donor_id)] = payload.accept
 

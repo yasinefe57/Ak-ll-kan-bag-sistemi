@@ -53,19 +53,26 @@ def test_ai_matcher_fatigue_penalty_and_waves() -> None:
 
 
 def test_matches_endpoint_wave_filtering_and_summary() -> None:
-    resp_all = client.get("/requests/1/matches?radius_km=20")
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "hospital@kanbagisi.org", "password": "Hospital1234!"},
+    )
+    assert login_resp.status_code == 200
+    headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+
+    resp_all = client.get("/requests/1/matches?radius_km=20", headers=headers)
     assert resp_all.status_code == 200
     body = resp_all.json()
     assert "wave_summary" in body
     assert body["wave_summary"]["wave_1_count"] >= 1
     assert body["wave_summary"]["wave_2_count"] >= 1
 
-    resp_w1 = client.get("/requests/1/matches?radius_km=20&wave=1")
+    resp_w1 = client.get("/requests/1/matches?radius_km=20&wave=1", headers=headers)
     assert resp_w1.status_code == 200
     w1_items = resp_w1.json()["items"]
     assert all(item["wave"] == 1 and item["distance_km"] <= 5.0 for item in w1_items)
 
-    resp_w2 = client.get("/requests/1/matches?radius_km=20&wave=2")
+    resp_w2 = client.get("/requests/1/matches?radius_km=20&wave=2", headers=headers)
     assert resp_w2.status_code == 200
     w2_items = resp_w2.json()["items"]
     assert all(item["wave"] == 2 and item["distance_km"] > 5.0 for item in w2_items)

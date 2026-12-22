@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../../core/security/app_security_config.dart';
 import '../models/auth_models.dart';
 
 class _LocalAccount {
@@ -97,7 +98,12 @@ class AuthRepository {
       );
     } on DioException catch (e) {
       if (_isConnectionFailure(e)) {
-        return _loginLocally(normalizedEmail, password);
+        if (AppSecurityConfig.isDemoModeEnabled) {
+          return _loginLocally(normalizedEmail, password);
+        }
+        throw const AuthException(
+          'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edin.',
+        );
       }
       throw AuthException(_extractErrorMessage(
         e,
@@ -134,12 +140,17 @@ class AuthRepository {
       return await login(email: normalizedEmail, password: password);
     } on DioException catch (e) {
       if (_isConnectionFailure(e)) {
-        return _registerLocally(
-          fullName: trimmedName,
-          email: normalizedEmail,
-          password: password,
-          role: role,
-          bloodGroup: normalizedBlood,
+        if (AppSecurityConfig.isDemoModeEnabled) {
+          return _registerLocally(
+            fullName: trimmedName,
+            email: normalizedEmail,
+            password: password,
+            role: role,
+            bloodGroup: normalizedBlood,
+          );
+        }
+        throw const AuthException(
+          'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edin.',
         );
       }
       throw AuthException(_extractErrorMessage(

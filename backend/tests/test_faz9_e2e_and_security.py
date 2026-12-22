@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.security import (
+    account_lockout,
     auth_rate_limiter,
     hash_password,
     request_rate_limiter,
@@ -27,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def _reset_runtime_state() -> None:
     auth_rate_limiter.reset()
     request_rate_limiter.reset()
+    account_lockout.reset()
     notification_dispatcher.clear()
     DONOR_CONSENT_STORE.clear()
 
@@ -170,8 +172,11 @@ def test_e2e_emergency_request_ai_matching_async_notification_and_kvkk() -> None
     assert dispatch_record.dispatch_latency_ms < 500.0
     assert 101 in dispatch_record.donor_ids
 
-    # 3. Eşleşme listesinde KVKK gereği açık telefon ve adres bulunmaz
-    matches_resp = client.get(f"/requests/{req_id}/matches?radius_km=20&page=1&page_size=5")
+    # 3. Eşleşme listesinde KVKK gereği açık telefon ve adres bulunmaz (yalnızca yetkili roller erişebilir)
+    matches_resp = client.get(
+        f"/requests/{req_id}/matches?radius_km=20&page=1&page_size=5",
+        headers={"Authorization": f"Bearer {hospital_token}"},
+    )
     assert matches_resp.status_code == 200
     items = matches_resp.json()["items"]
     assert len(items) >= 2
@@ -187,15 +192,23 @@ def test_e2e_emergency_request_ai_matching_async_notification_and_kvkk() -> None
     assert before_consent.status_code == 403
     assert "kvkk" in before_consent.json()["detail"].lower()
 
-    # 5. Bağışçı çağrıyı reddederse iletişim yine gizli kalır
+    # 5. Bağışçı çağrıyı reddederse iletişim yine gizli kalır (IDOR: kendi donor_id=101)
     decline_resp = client.post(
         f"/requests/{req_id}/respond",
         headers={"Authorization": f"Bearer {donor_token}"},
-        json={"donor_id": 102, "accept": False},
+        json={"donor_id": 101, "accept": False},
     )
     assert decline_resp.status_code == 200
     assert decline_resp.json()["contact_shared"] is False
     assert decline_resp.json()["contact"] is None
+
+    # IDOR koruması: Bağışçı başka bir bağışçının (102) adına yanıt veremez
+    idor_resp = client.post(
+        f"/requests/{req_id}/respond",
+        headers={"Authorization": f"Bearer {donor_token}"},
+        json={"donor_id": 102, "accept": True},
+    )
+    assert idor_resp.status_code == 403
 
     # 6. Bağışçı çağrıyı kabul edince iletişim yalnızca yetkili hastane ile paylaşılır
     accept_resp = client.post(

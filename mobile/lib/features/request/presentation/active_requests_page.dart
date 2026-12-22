@@ -7,6 +7,7 @@ import '../../../core/widgets/empty_state_card.dart';
 import '../../../core/widgets/skeleton_widgets.dart';
 import '../models/blood_request_model.dart';
 import '../providers/emergency_request_provider.dart';
+import '../widgets/live_share_card_sheet.dart';
 
 /// Sayfalı (paginated) ve yerel önbellekli (cached) aktif acil kan talepleri ekranı.
 /// Yalnızca "Doğrulanmış Kurumsal Talep" rozetine sahip ve 3 rapora ulaşmamış
@@ -166,6 +167,11 @@ class _ActiveRequestsPageState extends ConsumerState<ActiveRequestsPage> {
                             item: items[index],
                             onReportSuspicious: () =>
                                 _reportSuspicious(items[index]),
+                            onOpenLiveShare: () => showLiveShareCardSheet(
+                              context,
+                              ref,
+                              item: items[index],
+                            ),
                           );
                         },
                       ),
@@ -218,10 +224,12 @@ class _BloodRequestCard extends StatelessWidget {
   const _BloodRequestCard({
     required this.item,
     required this.onReportSuspicious,
+    required this.onOpenLiveShare,
   });
 
   final BloodRequestItem item;
   final VoidCallback onReportSuspicious;
+  final VoidCallback onOpenLiveShare;
 
   @override
   Widget build(BuildContext context) {
@@ -350,21 +358,38 @@ class _BloodRequestCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 if (item.reportCount > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Text(
-                      'Bildirim: ${item.reportCount}/3',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.warningAmber,
-                      ),
+                  Text(
+                    'Bildirim: ${item.reportCount}/3',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.warningAmber,
                     ),
                   ),
+                OutlinedButton.icon(
+                  key: Key('live_share_btn_${item.id}'),
+                  onPressed: onOpenLiveShare,
+                  icon: const Icon(
+                    Icons.share_rounded,
+                    size: 16,
+                    color: AppTheme.primaryRed,
+                  ),
+                  label: const Text(
+                    'Canlı Paylaş',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ),
                 TextButton.icon(
                   key: Key('report_suspicious_btn_${item.id}'),
                   onPressed: onReportSuspicious,

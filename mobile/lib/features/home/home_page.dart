@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/l10n/app_localizations.dart';
+import '../../core/security/app_security_config.dart';
 import '../../core/theme/accessibility_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../auth/models/auth_models.dart';
@@ -481,79 +482,81 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
           ),
           const SizedBox(width: 4),
-          // Demo Rol Seçici
-          PopupMenuButton<AuthRole>(
-            key: const Key('header_role_switcher'),
-            tooltip: 'Demo Rol Değiştir',
-            onSelected: (nextRole) {
-              setState(() => _selectedIndex = 0);
-              ref.read(authProvider.notifier).switchDemoRole(nextRole);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: AuthRole.donor,
-                child: Row(
-                  children: [
-                    Icon(Icons.volunteer_activism_outlined,
-                        size: 18, color: AppTheme.primaryRed),
-                    SizedBox(width: 8),
-                    Text('Bağışçı / Vatandaş'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: AuthRole.hospital,
-                child: Row(
-                  children: [
-                    Icon(Icons.local_hospital_outlined,
-                        size: 18, color: AppTheme.primaryRed),
-                    SizedBox(width: 8),
-                    Text('Hastane / Hekim Portalı'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: AuthRole.admin,
-                child: Row(
-                  children: [
-                    Icon(Icons.hub_outlined,
-                        size: 18, color: AppTheme.primaryRed),
-                    SizedBox(width: 8),
-                    Text('Bakanlık / Ulusal Komuta'),
-                  ],
-                ),
-              ),
-            ],
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFDECEE),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: const Color(0xFFF5B7BF)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.swap_horiz_rounded,
-                    size: 16,
-                    color: AppTheme.primaryRed,
+          if (AppSecurityConfig.isDemoModeEnabled)
+            // Demo Rol Seçici (yalnızca geliştirme/demo modunda görünür)
+            PopupMenuButton<AuthRole>(
+              key: const Key('header_role_switcher'),
+              tooltip: 'Demo Rol Değiştir',
+              onSelected: (nextRole) {
+                setState(() => _selectedIndex = 0);
+                ref.read(authProvider.notifier).switchDemoRole(nextRole);
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: AuthRole.donor,
+                  child: Row(
+                    children: [
+                      Icon(Icons.volunteer_activism_outlined,
+                          size: 18, color: AppTheme.primaryRed),
+                      SizedBox(width: 8),
+                      Text('Bağışçı / Vatandaş'),
+                    ],
                   ),
-                  if (wide) ...[
-                    const SizedBox(width: 5),
-                    Text(
-                      role.label,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.primaryRed,
-                      ),
+                ),
+                PopupMenuItem(
+                  value: AuthRole.hospital,
+                  child: Row(
+                    children: [
+                      Icon(Icons.local_hospital_outlined,
+                          size: 18, color: AppTheme.primaryRed),
+                      SizedBox(width: 8),
+                      Text('Hastane / Hekim Portalı'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: AuthRole.admin,
+                  child: Row(
+                    children: [
+                      Icon(Icons.hub_outlined,
+                          size: 18, color: AppTheme.primaryRed),
+                      SizedBox(width: 8),
+                      Text('Bakanlık / Ulusal Komuta'),
+                    ],
+                  ),
+                ),
+              ],
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFDECEE),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: const Color(0xFFF5B7BF)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.swap_horiz_rounded,
+                      size: 16,
+                      color: AppTheme.primaryRed,
                     ),
+                    if (wide) ...[
+                      const SizedBox(width: 5),
+                      Text(
+                        role.label,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.primaryRed,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
           if (notifIndex >= 0)
             IconButton(
               tooltip: 'Bildirimler',

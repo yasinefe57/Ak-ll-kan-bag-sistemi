@@ -8,7 +8,9 @@ import '../../../core/widgets/data_sovereignty_badge.dart';
 import '../../campaigns/models/campaign_models.dart';
 import '../../campaigns/providers/campaigns_provider.dart';
 import '../../hemovigilance/widgets/cold_chain_monitor_card.dart';
+import '../../hospital/widgets/iso15189_calibration_panel.dart';
 import '../../hospital/widgets/lookback_recall_panel.dart';
+import '../../hospital/widgets/resource_consumable_panel.dart';
 import '../models/crisis_mode_models.dart';
 import '../models/ministry_models.dart';
 import '../providers/crisis_mode_provider.dart';
@@ -17,6 +19,7 @@ import '../services/roi_economy_service.dart';
 import '../widgets/asos_afad_bridge_card.dart';
 import '../widgets/bi_report_card.dart';
 import '../widgets/digital_twin_panel.dart';
+import '../widgets/disaster_recovery_panel.dart';
 import '../widgets/donor_churn_card.dart';
 import '../widgets/epidemiology_radar_card.dart';
 import '../widgets/executive_dashboard_view.dart';
@@ -37,7 +40,10 @@ enum _MinistryViewMode {
   federatedLearning('Federe AI'),
   irdpNetwork('IRDP / Nadir Ağ'),
   lookbackRecall('Lookback / Recall'),
-  siemSecurity('SIEM & Zero-Trust');
+  siemSecurity('SIEM & Zero-Trust'),
+  resources('Kaynak & Sarf'),
+  iso15189('ISO 15189 Kalite'),
+  disasterRecovery('İş Sürekliliği (DR)');
 
   const _MinistryViewMode(this.label);
   final String label;
@@ -522,6 +528,21 @@ class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
             ),
           ] else if (_viewMode == _MinistryViewMode.siemSecurity) ...[
             const SiemZeroTrustPanel(),
+          ] else if (_viewMode == _MinistryViewMode.resources) ...[
+            const ResourceConsumablePanel(
+              actorRole: 'ministry',
+              actorName: 'Ulusal Komuta Merkezi',
+            ),
+          ] else if (_viewMode == _MinistryViewMode.iso15189) ...[
+            const Iso15189CalibrationPanel(
+              actorRole: 'ministry',
+              actorName: 'Ulusal Komuta Merkezi',
+            ),
+          ] else if (_viewMode == _MinistryViewMode.disasterRecovery) ...[
+            const DisasterRecoveryPanel(
+              actorRole: 'ministry',
+              actorName: 'Ulusal Komuta Merkezi',
+            ),
           ] else ...[
           if (state.lastAlertMessage != null) ...[
             const SizedBox(height: 12),

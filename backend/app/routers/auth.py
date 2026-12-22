@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.config import settings
 from app.core.security import (
     AuthenticatedUser,
+    account_lockout,
     auth_rate_limiter,
     create_access_token,
     get_current_user,
@@ -33,7 +35,9 @@ _USERS: dict[str, _StoredUser] = {}
 
 
 def seed_default_users() -> None:
-    """Varsayılan rol hesaplarını yalnızca eksikse oluşturur."""
+    """Varsayılan rol hesaplarını yalnızca geliştirme/test ortamında oluşturur."""
+    if settings.APP_ENV.strip().lower() == "production":
+        return
     defaults = [
         ("donor@kanbagisi.org", "Örnek Bağışçı", UserRole.DONOR, "Donor1234!", "0-"),
         ("hospital@kanbagisi.org", "İstanbul Şehir Hastanesi", UserRole.HOSPITAL, "Hospital1234!", None),
@@ -71,11 +75,25 @@ class RegisterRequest(BaseModel):
             raise ValueError("Geçerli bir e-posta adresi giriniz.")
         return normalized
 
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        has_upper = any(c.isupper() for c in v)
+        has_lower = any(c.islower() for c in v)
+        has_digit = any(c.isdigit() for c in v)
+        if not (has_upper and has_lower and has_digit):
+            raise ValueError(
+                "Parola en az 1 büyük harf, 1 küçük harf ve 1 rakam içermelidir."
+            )
+        return v
+
     @field_validator("role")
     @classmethod
-    def disallow_self_admin(cls, v: UserRole) -> UserRole:
-        if v == UserRole.ADMIN:
-            raise ValueError("Yönetici rolü doğrudan kayıt ile seçilemez.")
+    def disallow_privileged_self_register(cls, v: UserRole) -> UserRole:
+        if v in {UserRole.ADMIN, UserRole.HOSPITAL}:
+            raise ValueError(
+                "Hastane ve yönetici rolleri doğrudan kayıt ile seçilemez."
+            )
         return v
 
     @field_validator("blood_group")
@@ -145,13 +163,16 @@ async def register(payload: RegisterRequest) -> UserPublicResponse:
 )
 async def login(payload: LoginRequest) -> TokenResponse:
     email = payload.email.strip().lower()
+    account_lockout.check_locked(email)
     user = _USERS.get(email)
     if user is None or not verify_password(payload.password, user.password_hash):
+        account_lockout.record_failure(email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="E-posta veya parola hatalı.",
         )
 
+    account_lockout.record_success(email)
     token = create_access_token(subject=user.email, role=user.role)
     return TokenResponse(
         access_token=token,

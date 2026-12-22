@@ -18,7 +18,10 @@ import '../widgets/cooldown_countdown_card.dart';
 import '../widgets/digital_donor_form_sheet.dart';
 import '../widgets/donation_history_list.dart';
 import '../widgets/donor_vital_trend_card.dart';
+import '../widgets/exchange_code_redeem_sheet.dart';
 import '../widgets/official_medal_progress_card.dart';
+import '../widgets/platelet_vigil_calendar_panel.dart';
+import '../widgets/recovery_coach_card.dart';
 
 /// Bağışçı Paneli: 90/120 gün geri sayım, rozet sistemi ve bağış geçmişi.
 /// Riverpod `select` ile yalnızca değişen bölümler yeniden render edilir.
@@ -241,6 +244,16 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
                       icon: const Icon(Icons.psychology_alt_outlined, size: 18),
                       label: const Text('Uygunluk Asistanı'),
                     ),
+                    OutlinedButton.icon(
+                      key: const Key('donor_open_exchange_sheet_btn'),
+                      onPressed: () => showExchangeCodeRedeemSheet(context, ref),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Color(0x88FFFFFF)),
+                      ),
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: const Text('Ameliyat Takas Kodu'),
+                    ),
                   ],
                 ),
               ],
@@ -258,6 +271,10 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
             bloodGroup: profile.bloodGroup,
             lastDonationAt: profile.lastDonationDate,
           ),
+          const SizedBox(height: AppSpacing.md),
+          const RecoveryCoachCard(),
+          const SizedBox(height: AppSpacing.md),
+          const PlateletVigilCalendarPanel(actorRole: 'donor'),
           const SizedBox(height: AppSpacing.md),
           // Çok Yönlü Bağış Türleri Dinamik Uygunluk Paneli
           Card(

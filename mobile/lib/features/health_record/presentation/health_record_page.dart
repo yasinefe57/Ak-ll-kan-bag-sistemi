@@ -11,10 +11,12 @@ import '../../eligibility/models/medical_eligibility.dart';
 import '../../eligibility/providers/eligibility_provider.dart';
 import '../../eligibility/widgets/pre_donation_screening_sheet.dart';
 import '../models/health_record_models.dart';
+import '../models/mini_checkup_models.dart';
 import '../providers/health_record_provider.dart';
 import '../providers/offline_emergency_card_provider.dart';
 import '../services/offline_emergency_card_store.dart';
 import '../widgets/kvkk_portability_card.dart';
+import '../widgets/mini_checkup_card.dart';
 import 'offline_emergency_card_page.dart';
 
 /// e-Nabız tarzı kişisel sağlık dosyası:
@@ -357,6 +359,16 @@ class HealthRecordPage extends ConsumerWidget {
           ),
           const SizedBox(height: 18),
 
+          MiniCheckupCard(
+            summary: MiniCheckupSummary.fromVitals(
+              hemoglobinGdL: 14.4,
+              systolicMmHg: 118,
+              diastolicMmHg: 76,
+              pulseBpm: 72,
+              serologyCleared: record.serologyTests.every((t) => t.isSafe),
+            ),
+          ),
+          const SizedBox(height: 14),
           // Nadir Kan Alt Grubu & TÜRKÖK Kök Hücre Gönüllülüğü
           Card(
             child: Padding(

@@ -14,6 +14,7 @@ import '../../ministry/widgets/bi_report_card.dart';
 import '../../ministry/widgets/irdp_rare_network_panel.dart';
 import '../../ministry/widgets/live_transfer_tracker_card.dart';
 import '../../ministry/widgets/roi_economy_card.dart';
+import '../../donor/widgets/platelet_vigil_calendar_panel.dart';
 import '../../request/models/blood_request_model.dart';
 import '../../request/providers/emergency_request_provider.dart';
 import '../models/hospital_models.dart';
@@ -23,9 +24,12 @@ import '../widgets/bedside_verification_sheet.dart';
 import '../widgets/component_calculator_card.dart';
 import '../widgets/fefo_inventory_card.dart';
 import '../widgets/genotypic_matching_panel.dart';
+import '../widgets/iso15189_calibration_panel.dart';
 import '../widgets/lookback_recall_panel.dart';
 import '../widgets/medula_billing_card.dart';
 import '../widgets/reaction_report_sheet.dart';
+import '../widgets/resource_consumable_panel.dart';
+import '../widgets/surgery_exchange_panel.dart';
 
 const _departments = <String>[
   'Acil Servis (Kırmızı Alan)',
@@ -1229,6 +1233,10 @@ enum _HospitalRndTab {
   genotypic,
   irdp,
   lookback,
+  surgeryExchange,
+  plateletVigil,
+  resources,
+  iso15189,
 }
 
 /// Faz V2-11: Talasemi/Orak Hücre Genotipik Eşleştirme ve IRDP/WHO Nadir Kan Ağı
@@ -1315,6 +1323,82 @@ class _HospitalRndLazySectionState extends State<_HospitalRndLazySection> {
                 });
               },
             ),
+            ChoiceChip(
+              key: const Key('hospital_rnd_exchange_chip'),
+              label: const Text('Planlı Ameliyat & Takas'),
+              selected: _activeTab == _HospitalRndTab.surgeryExchange,
+              selectedColor: AppTheme.primaryRed,
+              labelStyle: TextStyle(
+                color: _activeTab == _HospitalRndTab.surgeryExchange
+                    ? Colors.white
+                    : AppTheme.darkNavy,
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (selected) {
+                setState(() {
+                  _activeTab = selected
+                      ? _HospitalRndTab.surgeryExchange
+                      : _HospitalRndTab.none;
+                });
+              },
+            ),
+            ChoiceChip(
+              key: const Key('hospital_rnd_vigil_chip'),
+              label: const Text('Umut Nöbeti (Trombosit)'),
+              selected: _activeTab == _HospitalRndTab.plateletVigil,
+              selectedColor: AppTheme.primaryRed,
+              labelStyle: TextStyle(
+                color: _activeTab == _HospitalRndTab.plateletVigil
+                    ? Colors.white
+                    : AppTheme.darkNavy,
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (selected) {
+                setState(() {
+                  _activeTab = selected
+                      ? _HospitalRndTab.plateletVigil
+                      : _HospitalRndTab.none;
+                });
+              },
+            ),
+            ChoiceChip(
+              key: const Key('hospital_rnd_resources_chip'),
+              label: const Text('Kaynak & Sarf Planlama'),
+              selected: _activeTab == _HospitalRndTab.resources,
+              selectedColor: AppTheme.primaryRed,
+              labelStyle: TextStyle(
+                color: _activeTab == _HospitalRndTab.resources
+                    ? Colors.white
+                    : AppTheme.darkNavy,
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (selected) {
+                setState(() {
+                  _activeTab = selected
+                      ? _HospitalRndTab.resources
+                      : _HospitalRndTab.none;
+                });
+              },
+            ),
+            ChoiceChip(
+              key: const Key('hospital_rnd_iso15189_chip'),
+              label: const Text('ISO 15189 Kalibrasyon'),
+              selected: _activeTab == _HospitalRndTab.iso15189,
+              selectedColor: AppTheme.primaryRed,
+              labelStyle: TextStyle(
+                color: _activeTab == _HospitalRndTab.iso15189
+                    ? Colors.white
+                    : AppTheme.darkNavy,
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (selected) {
+                setState(() {
+                  _activeTab = selected
+                      ? _HospitalRndTab.iso15189
+                      : _HospitalRndTab.none;
+                });
+              },
+            ),
           ],
         ),
         if (_activeTab == _HospitalRndTab.genotypic) ...[
@@ -1329,6 +1413,29 @@ class _HospitalRndLazySectionState extends State<_HospitalRndLazySection> {
         ] else if (_activeTab == _HospitalRndTab.lookback) ...[
           const SizedBox(height: 12),
           LookbackRecallPanel(
+            actorRole: 'hospital',
+            actorName: widget.hospitalName,
+          ),
+        ] else if (_activeTab == _HospitalRndTab.surgeryExchange) ...[
+          const SizedBox(height: 12),
+          SurgeryExchangePanel(
+            hospitalName: widget.hospitalName,
+          ),
+        ] else if (_activeTab == _HospitalRndTab.plateletVigil) ...[
+          const SizedBox(height: 12),
+          PlateletVigilCalendarPanel(
+            actorRole: 'hospital',
+            hospitalName: widget.hospitalName,
+          ),
+        ] else if (_activeTab == _HospitalRndTab.resources) ...[
+          const SizedBox(height: 12),
+          ResourceConsumablePanel(
+            actorRole: 'hospital',
+            actorName: widget.hospitalName,
+          ),
+        ] else if (_activeTab == _HospitalRndTab.iso15189) ...[
+          const SizedBox(height: 12),
+          Iso15189CalibrationPanel(
             actorRole: 'hospital',
             actorName: widget.hospitalName,
           ),

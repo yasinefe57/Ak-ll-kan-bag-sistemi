@@ -4,9 +4,11 @@ from datetime import datetime, timezone
 import math
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.core.security import AuthenticatedUser, require_roles
+from app.models.user import UserRole
 from app.services.ai_matcher import AIDonorMatcher, DonorCandidate
 from app.services.geo import filter_by_bounding_box_and_radius
 
@@ -38,6 +40,7 @@ class DonorRecord(BaseModel):
     response_rate: float
     is_available: bool = True
     calls_last_7_days: int = 0
+    email: str = Field(default="", exclude=True)
     phone_number: str = Field(default="+905550000000", exclude=True)
     address: str = Field(default="Gizli Adres", exclude=True)
 
@@ -133,6 +136,7 @@ SAMPLE_DONORS: list[DonorRecord] = [
         longitude=28.9850,
         days_since_last_donation=140,
         response_rate=0.95,
+        email="donor@kanbagisi.org",
     ),
     DonorRecord(
         donor_id=102,
@@ -142,6 +146,7 @@ SAMPLE_DONORS: list[DonorRecord] = [
         longitude=29.0100,
         days_since_last_donation=110,
         response_rate=0.88,
+        email="donor102@kanbagisi.org",
     ),
     DonorRecord(
         donor_id=103,
@@ -151,6 +156,7 @@ SAMPLE_DONORS: list[DonorRecord] = [
         longitude=29.0600,
         days_since_last_donation=200,
         response_rate=0.60,
+        email="donor103@kanbagisi.org",
     ),
     DonorRecord(
         donor_id=104,
@@ -160,6 +166,7 @@ SAMPLE_DONORS: list[DonorRecord] = [
         longitude=28.9800,
         days_since_last_donation=45,  # 90 günden az -> tıbbi olarak uygun değil
         response_rate=0.99,
+        email="donor104@kanbagisi.org",
     ),
     DonorRecord(
         donor_id=105,
@@ -169,6 +176,7 @@ SAMPLE_DONORS: list[DonorRecord] = [
         longitude=28.9790,
         days_since_last_donation=150,
         response_rate=0.92,
+        email="donor105@kanbagisi.org",
     ),
 ]
 
@@ -180,6 +188,7 @@ async def get_request_matches(
     wave: Optional[int] = Query(default=None, ge=1, le=2),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=50),
+    _user: AuthenticatedUser = Depends(require_roles(UserRole.HOSPITAL, UserRole.ADMIN)),
 ) -> PaginatedMatchesResponse:
     """
     Acil kan talebi için Bounding-Box + Haversine ile yakın bağışçıları filtreler,

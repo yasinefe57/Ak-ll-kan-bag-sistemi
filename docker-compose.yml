@@ -6,8 +6,8 @@ services:
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-kan_bagisi_db}
       MYSQL_USER: ${MYSQL_USER:-kan_bagisi_user}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change_me_db_password}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_me_root_password}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD tanimli olmalidir}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD tanimli olmalidir}
     ports:
       - "${MYSQL_PORT:-3306}:3306"
     volumes:

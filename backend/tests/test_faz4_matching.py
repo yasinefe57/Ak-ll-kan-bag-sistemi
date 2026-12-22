@@ -71,8 +71,20 @@ def test_ai_matcher_scoring_and_eligibility() -> None:
     assert scored[0].match_score > scored[1].match_score
 
 
+def _hospital_headers() -> dict[str, str]:
+    resp = client.post(
+        "/auth/login",
+        json={"email": "hospital@kanbagisi.org", "password": "Hospital1234!"},
+    )
+    assert resp.status_code == 200, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
 def test_get_request_matches_pagination_and_kvkk() -> None:
-    response = client.get("/requests/1/matches?radius_km=20&page=1&page_size=2")
+    response = client.get(
+        "/requests/1/matches?radius_km=20&page=1&page_size=2",
+        headers=_hospital_headers(),
+    )
     assert response.status_code == 200
     data = response.json()
 
@@ -90,7 +102,8 @@ def test_get_request_matches_pagination_and_kvkk() -> None:
 
 
 def test_get_request_matches_empty_state_and_404() -> None:
-    empty_resp = client.get("/requests/2/matches?radius_km=5")
+    headers = _hospital_headers()
+    empty_resp = client.get("/requests/2/matches?radius_km=5", headers=headers)
     assert empty_resp.status_code == 200
     empty_data = empty_resp.json()
     assert empty_data["total_matches"] == 0
@@ -98,5 +111,5 @@ def test_get_request_matches_empty_state_and_404() -> None:
     assert empty_data["empty_state"] is not None
     assert empty_data["empty_state"]["suggested_radius_km"] == 10.0
 
-    not_found = client.get("/requests/999/matches")
+    not_found = client.get("/requests/999/matches", headers=headers)
     assert not_found.status_code == 404
