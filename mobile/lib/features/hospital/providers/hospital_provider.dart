@@ -1,17 +1,24 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../hemovigilance/services/isbt128_service.dart';
+import '../models/fefo_models.dart';
 import '../models/hospital_models.dart';
+import '../services/fefo_transfer_engine.dart';
 
 class HospitalPortalState {
   const HospitalPortalState({
     required this.hospitalName,
     required this.orders,
     required this.stocks,
+    required this.fefoInventory,
+    required this.nearbyHospitals,
   });
 
   final String hospitalName;
   final List<HospitalBloodOrder> orders;
   final List<HospitalStockItem> stocks;
+  final List<HospitalFefoUnit> fefoInventory;
+  final List<NearbyHospitalDemand> nearbyHospitals;
 
   int get pendingCrossMatchCount => orders
       .where((o) => o.crossMatchStatus == CrossMatchStatus.pending)
@@ -23,14 +30,30 @@ class HospitalPortalState {
 
   int get criticalStockCount => stocks.where((s) => s.isCritical).length;
 
+  List<HospitalFefoUnit> get sortedFefoInventory =>
+      FefoTransferEngine.sortFefo(fefoInventory);
+
+  int get fireRiskCount =>
+      fefoInventory.where((u) => u.isFireRiskAt(DateTime.now())).length;
+
+  List<FefoTransferSuggestion> get transferSuggestions =>
+      FefoTransferEngine.suggestTransfers(
+        inventory: fefoInventory,
+        nearbyHospitals: nearbyHospitals,
+      );
+
   HospitalPortalState copyWith({
     List<HospitalBloodOrder>? orders,
     List<HospitalStockItem>? stocks,
+    List<HospitalFefoUnit>? fefoInventory,
+    List<NearbyHospitalDemand>? nearbyHospitals,
   }) {
     return HospitalPortalState(
       hospitalName: hospitalName,
       orders: orders ?? this.orders,
       stocks: stocks ?? this.stocks,
+      fefoInventory: fefoInventory ?? this.fefoInventory,
+      nearbyHospitals: nearbyHospitals ?? this.nearbyHospitals,
     );
   }
 }
@@ -78,6 +101,22 @@ class HospitalPortalNotifier extends StateNotifier<HospitalPortalState> {
           crossMatchStatus: CrossMatchStatus.readyForTransfusion,
           createdAt: now.subtract(const Duration(hours: 2)),
           unitBarcode: 'ISBT-900311',
+          pastReactions: const ['Hafif Alerjik Ürtiker (2023)'],
+        ),
+        HospitalBloodOrder(
+          id: 'ord-104',
+          protocolNo: 'PRT-2026-8299',
+          patientMaskedName: 'H*** A***',
+          department: 'Hematoloji Servisi',
+          bloodGroup: 'A-',
+          units: 2,
+          isCritical: true,
+          crossMatchStatus: CrossMatchStatus.pending,
+          createdAt: now.subtract(const Duration(hours: 3)),
+          unitBarcode: 'ISBT-900277',
+          pastReactions: const ['Febril Non-Hemolitik (2024)'],
+          detectedAntibodies: const ['Anti-Kell', 'Anti-E'],
+          unitAntigenTags: const ['Kell+'],
         ),
       ],
       stocks: const [
@@ -122,6 +161,82 @@ class HospitalPortalNotifier extends StateNotifier<HospitalPortalState> {
             reservedUnits: 1,
             criticalThreshold: 5),
       ],
+      fefoInventory: [
+        HospitalFefoUnit(
+          id: 'fefo-1',
+          isbtUnit: Isbt128Service.generate(
+            centerCode: '3401',
+            collectedAt: now.subtract(const Duration(days: 4)),
+            sequence: 10412,
+            bloodGroup: '0-',
+            productCode: BloodComponentShelfType.trombosit.isbtProductCode,
+            shelfLifeDays: BloodComponentShelfType.trombosit.shelfLifeDays,
+          ),
+          componentType: BloodComponentShelfType.trombosit,
+          bloodGroup: '0-',
+          expiresAt: now.add(const Duration(days: 1)),
+        ),
+        HospitalFefoUnit(
+          id: 'fefo-2',
+          isbtUnit: Isbt128Service.generate(
+            centerCode: '3401',
+            collectedAt: now.subtract(const Duration(days: 38)),
+            sequence: 9814,
+            bloodGroup: 'A+',
+            productCode: BloodComponentShelfType.eritrosit.isbtProductCode,
+            shelfLifeDays: BloodComponentShelfType.eritrosit.shelfLifeDays,
+          ),
+          componentType: BloodComponentShelfType.eritrosit,
+          bloodGroup: 'A+',
+          expiresAt: now.add(const Duration(days: 4)),
+        ),
+        HospitalFefoUnit(
+          id: 'fefo-3',
+          isbtUnit: Isbt128Service.generate(
+            centerCode: '3401',
+            collectedAt: now.subtract(const Duration(days: 16)),
+            sequence: 10190,
+            bloodGroup: 'B-',
+            productCode: BloodComponentShelfType.eritrosit.isbtProductCode,
+            shelfLifeDays: BloodComponentShelfType.eritrosit.shelfLifeDays,
+          ),
+          componentType: BloodComponentShelfType.eritrosit,
+          bloodGroup: 'B-',
+          expiresAt: now.add(const Duration(days: 26)),
+        ),
+        HospitalFefoUnit(
+          id: 'fefo-4',
+          isbtUnit: Isbt128Service.generate(
+            centerCode: '3401',
+            collectedAt: now.subtract(const Duration(days: 120)),
+            sequence: 7210,
+            bloodGroup: '0+',
+            productCode: BloodComponentShelfType.tdp.isbtProductCode,
+            shelfLifeDays: BloodComponentShelfType.tdp.shelfLifeDays,
+          ),
+          componentType: BloodComponentShelfType.tdp,
+          bloodGroup: '0+',
+          expiresAt: now.add(const Duration(days: 245)),
+        ),
+      ],
+      nearbyHospitals: const [
+        NearbyHospitalDemand(
+          hospitalId: 'hosp-2',
+          hospitalName: 'Kartal Dr. Lütfi Kırdar Şehir Hastanesi',
+          district: 'Kartal / İstanbul',
+          distanceKm: 6.4,
+          urgentBloodGroups: ['0-', 'A+'],
+          neededUnits: 5,
+        ),
+        NearbyHospitalDemand(
+          hospitalId: 'hosp-3',
+          hospitalName: 'Marmara Ünv. Pendik EAH',
+          district: 'Pendik / İstanbul',
+          distanceKm: 11.2,
+          urgentBloodGroups: ['A+', 'B-'],
+          neededUnits: 4,
+        ),
+      ],
     );
   }
 
@@ -153,9 +268,14 @@ class HospitalPortalNotifier extends StateNotifier<HospitalPortalState> {
   }
 
   /// Çapraz eşleştirme (Cross-Match) durumunu günceller.
-  void updateCrossMatchStatus(String orderId, CrossMatchStatus newStatus) {
+  /// Antikor uyumsuzluğu varsa `Transfüzyona Hazır` onayını güvenlik kilidiyle engeller.
+  bool updateCrossMatchStatus(String orderId, CrossMatchStatus newStatus) {
     final target = state.orders.where((o) => o.id == orderId).firstOrNull;
-    if (target == null) return;
+    if (target == null) return false;
+    if (newStatus == CrossMatchStatus.readyForTransfusion &&
+        !target.canMarkReadyForTransfusion) {
+      return false;
+    }
 
     final updatedOrders = [
       for (final o in state.orders)
@@ -178,6 +298,7 @@ class HospitalPortalNotifier extends StateNotifier<HospitalPortalState> {
     }
 
     state = state.copyWith(orders: updatedOrders, stocks: updatedStocks);
+    return true;
   }
 
   /// Hastane içi stok miktarını günceller (+/- ünite).
@@ -191,6 +312,45 @@ class HospitalPortalNotifier extends StateNotifier<HospitalPortalState> {
             )
           else
             s,
+      ],
+    );
+  }
+
+  /// 5070 Sayılı Kanun kapsamında hekim e-İmza damgası uygular.
+  ElectronicSignatureStamp applyElectronicSignature(
+    String orderId, {
+    required String doctorName,
+    CrossMatchStatus? newStatus,
+  }) {
+    final now = DateTime.now();
+    final serial =
+        'TR-NES-${now.year}-${(now.millisecondsSinceEpoch % 899999) + 100000}';
+    final stamp = ElectronicSignatureStamp(
+      signerName: doctorName.trim().isEmpty ? 'Dr. Yetkili Hekim' : doctorName,
+      signedAt: now,
+      certificateSerial: serial,
+      lawReference: '5070 Sayılı Kanun Kapsamında e-İmza ile Onaylandı (Simülasyon)',
+    );
+
+    if (newStatus != null) {
+      updateCrossMatchStatus(orderId, newStatus);
+    }
+
+    state = state.copyWith(
+      orders: [
+        for (final o in state.orders)
+          if (o.id == orderId) o.copyWith(eSignature: stamp) else o,
+      ],
+    );
+    return stamp;
+  }
+
+  /// Fire riski taşıyan bir ünite için acil transfer / takas teklifi oluşturur.
+  void proposeFefoTransfer(String unitId) {
+    state = state.copyWith(
+      fefoInventory: [
+        for (final u in state.fefoInventory)
+          if (u.id == unitId) u.copyWith(transferProposed: true) else u,
       ],
     );
   }

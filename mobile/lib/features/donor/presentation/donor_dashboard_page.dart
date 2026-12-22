@@ -5,6 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/empty_state_card.dart';
 import '../../../core/widgets/skeleton_widgets.dart';
 import '../../blood_bank/providers/blood_bank_provider.dart';
+import '../../blood_bank/widgets/appointment_prep_card.dart';
 import '../../eligibility/models/donation_types.dart';
 import '../../eligibility/providers/eligibility_provider.dart';
 import '../../eligibility/widgets/eligibility_assistant_sheet.dart';
@@ -14,7 +15,10 @@ import '../../hemovigilance/widgets/post_donation_safety_card.dart';
 import '../providers/donor_provider.dart';
 import '../widgets/badge_showcase_grid.dart';
 import '../widgets/cooldown_countdown_card.dart';
+import '../widgets/digital_donor_form_sheet.dart';
 import '../widgets/donation_history_list.dart';
+import '../widgets/donor_vital_trend_card.dart';
+import '../widgets/official_medal_progress_card.dart';
 
 /// Bağışçı Paneli: 90/120 gün geri sayım, rozet sistemi ve bağış geçmişi.
 /// Riverpod `select` ile yalnızca değişen bölümler yeniden render edilir.
@@ -245,22 +249,7 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
           if (activeAppointments.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.md),
             for (final apt in activeAppointments)
-              Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  leading: const Icon(
-                    Icons.event_available,
-                    color: AppTheme.primaryRed,
-                  ),
-                  title: Text(
-                    'Randevu ${apt.code} • ${apt.centerName}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    '${apt.date.day.toString().padLeft(2, '0')}.${apt.date.month.toString().padLeft(2, '0')}.${apt.date.year} • ${apt.timeSlot}',
-                  ),
-                ),
-              ),
+              AppointmentPrepCard(appointment: apt),
           ],
           const SizedBox(height: AppSpacing.md),
           PostDonationSafetyCard(
@@ -365,6 +354,21 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
           ),
           const SizedBox(height: AppSpacing.md),
           CooldownCountdownCard(profile: profile),
+          const SizedBox(height: AppSpacing.md),
+          OfficialMedalProgressCard(totalDonations: profile.totalDonations),
+          const SizedBox(height: AppSpacing.md),
+          const DonorVitalTrendCard(),
+          const SizedBox(height: AppSpacing.md),
+          OutlinedButton.icon(
+            key: const Key('open_digital_donor_form_btn'),
+            onPressed: () => showDigitalDonorFormSheet(
+              context,
+              donorName: profile.donorName,
+              bloodGroup: profile.bloodGroup,
+            ),
+            icon: const Icon(Icons.qr_code_2_outlined),
+            label: const Text('Dijital Donör Sorgulama Formu (QR / PDF)'),
+          ),
           const SizedBox(height: AppSpacing.lg),
           BadgeShowcaseGrid(badges: badges),
           const SizedBox(height: AppSpacing.lg),

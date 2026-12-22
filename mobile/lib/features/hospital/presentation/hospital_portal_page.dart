@@ -4,13 +4,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/security/audit_log.dart';
 import '../../../core/security/privacy_masker.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../hemovigilance/models/cold_chain_models.dart';
 import '../../hemovigilance/providers/cold_chain_provider.dart';
 import '../../hemovigilance/widgets/cold_chain_monitor_card.dart';
+import '../../ministry/services/roi_economy_service.dart';
+import '../../ministry/widgets/asos_afad_bridge_card.dart';
+import '../../ministry/widgets/bi_report_card.dart';
+import '../../ministry/widgets/irdp_rare_network_panel.dart';
+import '../../ministry/widgets/live_transfer_tracker_card.dart';
+import '../../ministry/widgets/roi_economy_card.dart';
 import '../../request/models/blood_request_model.dart';
 import '../../request/providers/emergency_request_provider.dart';
 import '../models/hospital_models.dart';
 import '../providers/hospital_provider.dart';
+import '../services/medula_sut_service.dart';
+import '../widgets/bedside_verification_sheet.dart';
+import '../widgets/component_calculator_card.dart';
+import '../widgets/fefo_inventory_card.dart';
+import '../widgets/genotypic_matching_panel.dart';
+import '../widgets/lookback_recall_panel.dart';
+import '../widgets/medula_billing_card.dart';
+import '../widgets/reaction_report_sheet.dart';
 
 const _departments = <String>[
   'Acil Servis (Kırmızı Alan)',
@@ -339,15 +354,35 @@ class HospitalPortalPage extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  key: const Key('hospital_new_order_button'),
-                  onPressed: () => _openNewOrderSheet(context, ref),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppTheme.primaryRed,
-                  ),
-                  icon: const Icon(Icons.add_circle_outline),
-                  label: const Text('Protokol No ile Doğrulanmış İstem Aç'),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    ElevatedButton.icon(
+                      key: const Key('hospital_new_order_button'),
+                      onPressed: () => _openNewOrderSheet(context, ref),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: AppTheme.primaryRed,
+                      ),
+                      icon: const Icon(Icons.add_circle_outline),
+                      label: const Text('Protokol No ile Doğrulanmış İstem Aç'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('hospital_reaction_report_btn'),
+                      onPressed: () => showTransfusionReactionSheet(
+                        context,
+                        ref,
+                        hospitalName: state.hospitalName,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Color(0x99FFFFFF)),
+                      ),
+                      icon: const Icon(Icons.assignment_late_outlined),
+                      label: const Text('Reaksiyon Bildir (Hemovijilans)'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -709,7 +744,76 @@ class HospitalPortalPage extends ConsumerWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
+                    if (order.pastReactions.isNotEmpty ||
+                        order.detectedAntibodies.isNotEmpty) ...[
+                      Container(
+                        key: Key('antibody_panel_${order.id}'),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: order.hasAntibodyConflict
+                              ? const Color(0xFFFEF2F2)
+                              : const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: order.hasAntibodyConflict
+                                ? AppTheme.primaryRedDark
+                                : AppTheme.warningAmber,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (order.pastReactions.isNotEmpty)
+                              Text(
+                                'Geçmiş Reaksiyon: ${order.pastReactions.join(', ')}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.darkNavy,
+                                ),
+                              ),
+                            if (order.detectedAntibodies.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  'Antikor Profili: ${order.detectedAntibodies.join(', ')}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primaryRedDark,
+                                  ),
+                                ),
+                              ),
+                            if (order.hasAntibodyConflict)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.lock_outline,
+                                      size: 16,
+                                      color: AppTheme.primaryRedDark,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'GÜVENLİK KİLİDİ: ${order.conflictingAntigens.join(', ')} uyumsuzluğu nedeniyle "Transfüzyona Hazır" engellendi.',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppTheme.primaryRedDark,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
@@ -728,12 +832,112 @@ class HospitalPortalPage extends ConsumerWidget {
                             ),
                             selected: order.crossMatchStatus == st,
                             selectedColor: _statusColor(st),
-                            onSelected: (_) => ref
-                                .read(hospitalPortalProvider.notifier)
-                                .updateCrossMatchStatus(order.id, st),
+                            onSelected: (_) {
+                              final ok = ref
+                                  .read(hospitalPortalProvider.notifier)
+                                  .updateCrossMatchStatus(order.id, st);
+                              if (!ok &&
+                                  st == CrossMatchStatus.readyForTransfusion) {
+                                final user = ref.read(authProvider).user;
+                                ref.read(auditLogProvider.notifier).record(
+                                      action: AuditAction.antibodyLockTriggered,
+                                      actorName:
+                                          user?.fullName ?? 'Kan Bankası Uzmanı',
+                                      actorRole: user?.role.name ?? 'hospital',
+                                      targetId: order.protocolNo,
+                                      detail:
+                                          'Antikor uyumsuzluğu (${order.conflictingAntigens.join(', ')}) nedeniyle onay kilitlendi.',
+                                    );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    backgroundColor: AppTheme.primaryRedDark,
+                                    content: Text(
+                                      'Güvenlik Kilidi: Antikor uyumsuzluğu olan ünite Transfüzyona Hazır yapılamaz!',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
                           ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        key: Key('bedside_verify_open_${order.id}'),
+                        onPressed: () => showBedsideVerificationSheet(
+                          context,
+                          order: order,
+                        ),
+                        icon: const Icon(Icons.qr_code_scanner, size: 18),
+                        label: const Text('Hasta Başı Doğrulama'),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (order.eSignature != null)
+                      Container(
+                        key: Key('esignature_stamp_${order.id}'),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppTheme.successGreen),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.verified_user,
+                                size: 18, color: AppTheme.successGreen),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                order.eSignature!.stampText,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF065F46),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: OutlinedButton.icon(
+                          key: Key('esignature_btn_${order.id}'),
+                          onPressed: () {
+                            final user = ref.read(authProvider).user;
+                            final doctorName = user?.fullName ?? 'Dr. Yetkili Hekim';
+                            final stamp = ref
+                                .read(hospitalPortalProvider.notifier)
+                                .applyElectronicSignature(
+                                  order.id,
+                                  doctorName: doctorName,
+                                  newStatus:
+                                      order.crossMatchStatus == CrossMatchStatus.pending
+                                          ? CrossMatchStatus.readyForTransfusion
+                                          : null,
+                                );
+                            ref.read(auditLogProvider.notifier).record(
+                                  action: AuditAction.electronicSignatureApplied,
+                                  actorName: doctorName,
+                                  actorRole: user?.role.apiValue ?? 'hospital',
+                                  targetId: order.protocolNo,
+                                  detail: stamp.stampText,
+                                );
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                backgroundColor: AppTheme.successGreen,
+                                content: Text(stamp.stampText),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.draw_outlined, size: 17),
+                          label: const Text('5070 e-İmza ile Onayla (Simülasyon)'),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -822,6 +1026,21 @@ class HospitalPortalPage extends ConsumerWidget {
             },
           ),
           const SizedBox(height: 20),
+          // FEFO Stok Sıralaması, ISBT 128 & Hastaneler Arası Acil Transfer
+          const FefoInventoryCard(),
+          const SizedBox(height: 20),
+          // Kan Bileşeni İhtiyaç Hesaplayıcı (Klinik Karar Destek)
+          const ComponentCalculatorCard(),
+          const SizedBox(height: 20),
+          // Canlı Acil Transfer Takibi (Özet)
+          const LiveTransferTrackerCard(compact: true),
+          const SizedBox(height: 20),
+          // Kurumsal BI Raporlama (PDF / CSV)
+          BiReportCard(
+            institutionName: state.hospitalName,
+            isMinistry: false,
+          ),
+          const SizedBox(height: 20),
           // Soğuk Zincir Sıcaklık Takip Grafiği & İhlal Alarmı
           const ColdChainMonitorCard(
             portalLabel: 'Hastane Transfüzyon Merkezi',
@@ -907,6 +1126,26 @@ class HospitalPortalPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 20),
+          // 112 ASOS & AFAD Ön Hazırlık Köprüsü + ROI & MEDULA SUT Özeti
+          const AsosAfadBridgeCard(isHospitalPortal: true),
+          const SizedBox(height: 12),
+          RoiEconomyCard(
+            summary: RoiEconomyService.computeSummary(
+              isHospitalScope: true,
+              hospitalName: state.hospitalName,
+              extraExchangeUnits: state.readyCount * 3,
+            ),
+          ),
+          const SizedBox(height: 12),
+          MedulaBillingCard(
+            summary: MedulaSutService.buildMonthlySummary(
+              readyOrderCount: state.readyCount,
+            ),
+          ),
+          const SizedBox(height: 20),
+          _HospitalRndLazySection(hospitalName: state.hospitalName),
+          const SizedBox(height: 20),
+
           // Güvenlik & Denetim Günlüğü (Audit Log)
           const Text(
             'Güvenlik & Denetim Günlüğü (Audit Log)',
@@ -981,6 +1220,120 @@ class HospitalPortalPage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+enum _HospitalRndTab {
+  none,
+  genotypic,
+  irdp,
+  lookback,
+}
+
+/// Faz V2-11: Talasemi/Orak Hücre Genotipik Eşleştirme ve IRDP/WHO Nadir Kan Ağı
+/// modüllerini yalnızca seçildiğinde (lazy-loaded) ekrana yükleyen bölüm.
+class _HospitalRndLazySection extends StatefulWidget {
+  const _HospitalRndLazySection({required this.hospitalName});
+
+  final String hospitalName;
+
+  @override
+  State<_HospitalRndLazySection> createState() =>
+      _HospitalRndLazySectionState();
+}
+
+class _HospitalRndLazySectionState extends State<_HospitalRndLazySection> {
+  _HospitalRndTab _activeTab = _HospitalRndTab.none;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Hassas Tıp, Nadir Kan & Lookback Hemovijilans',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              key: const Key('hospital_rnd_genotypic_chip'),
+              label: const Text('Talasemi & Orak Hücre (Genotipik)'),
+              selected: _activeTab == _HospitalRndTab.genotypic,
+              selectedColor: AppTheme.primaryRed,
+              labelStyle: TextStyle(
+                color: _activeTab == _HospitalRndTab.genotypic
+                    ? Colors.white
+                    : AppTheme.darkNavy,
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (selected) {
+                setState(() {
+                  _activeTab =
+                      selected ? _HospitalRndTab.genotypic : _HospitalRndTab.none;
+                });
+              },
+            ),
+            ChoiceChip(
+              key: const Key('hospital_rnd_irdp_chip'),
+              label: const Text('WHO / IRDP Nadir Kan Ağı'),
+              selected: _activeTab == _HospitalRndTab.irdp,
+              selectedColor: AppTheme.primaryRed,
+              labelStyle: TextStyle(
+                color: _activeTab == _HospitalRndTab.irdp
+                    ? Colors.white
+                    : AppTheme.darkNavy,
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (selected) {
+                setState(() {
+                  _activeTab =
+                      selected ? _HospitalRndTab.irdp : _HospitalRndTab.none;
+                });
+              },
+            ),
+            ChoiceChip(
+              key: const Key('hospital_rnd_lookback_chip'),
+              label: const Text('Lookback & Acil Geri Çağırma'),
+              selected: _activeTab == _HospitalRndTab.lookback,
+              selectedColor: AppTheme.primaryRed,
+              labelStyle: TextStyle(
+                color: _activeTab == _HospitalRndTab.lookback
+                    ? Colors.white
+                    : AppTheme.darkNavy,
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (selected) {
+                setState(() {
+                  _activeTab = selected
+                      ? _HospitalRndTab.lookback
+                      : _HospitalRndTab.none;
+                });
+              },
+            ),
+          ],
+        ),
+        if (_activeTab == _HospitalRndTab.genotypic) ...[
+          const SizedBox(height: 12),
+          const GenotypicMatchingPanel(),
+        ] else if (_activeTab == _HospitalRndTab.irdp) ...[
+          const SizedBox(height: 12),
+          IrdpRareNetworkPanel(
+            actorRole: 'hospital',
+            requestingHospital: widget.hospitalName,
+          ),
+        ] else if (_activeTab == _HospitalRndTab.lookback) ...[
+          const SizedBox(height: 12),
+          LookbackRecallPanel(
+            actorRole: 'hospital',
+            actorName: widget.hospitalName,
+          ),
+        ],
+      ],
     );
   }
 }

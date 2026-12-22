@@ -4,20 +4,60 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/data_sovereignty_badge.dart';
 import '../../campaigns/models/campaign_models.dart';
 import '../../campaigns/providers/campaigns_provider.dart';
 import '../../hemovigilance/widgets/cold_chain_monitor_card.dart';
+import '../../hospital/widgets/lookback_recall_panel.dart';
 import '../models/crisis_mode_models.dart';
 import '../models/ministry_models.dart';
 import '../providers/crisis_mode_provider.dart';
 import '../providers/ministry_provider.dart';
+import '../services/roi_economy_service.dart';
+import '../widgets/asos_afad_bridge_card.dart';
+import '../widgets/bi_report_card.dart';
+import '../widgets/digital_twin_panel.dart';
+import '../widgets/donor_churn_card.dart';
+import '../widgets/epidemiology_radar_card.dart';
+import '../widgets/executive_dashboard_view.dart';
+import '../widgets/federated_learning_panel.dart';
+import '../widgets/irdp_rare_network_panel.dart';
+import '../widgets/lab_workload_card.dart';
+import '../widgets/live_transfer_tracker_card.dart';
+import '../widgets/roi_economy_card.dart';
+import '../widgets/siem_zerotrust_panel.dart';
+import '../widgets/system_health_panel.dart';
+import '../widgets/what_if_crisis_simulator_card.dart';
+
+enum _MinistryViewMode {
+  operational('Operasyonel Komuta'),
+  epidemiology('Halk Sağlığı Radarı'),
+  executive('Üst Yönetim Özeti'),
+  digitalTwin('Dijital İkiz'),
+  federatedLearning('Federe AI'),
+  irdpNetwork('IRDP / Nadir Ağ'),
+  lookbackRecall('Lookback / Recall'),
+  siemSecurity('SIEM & Zero-Trust');
+
+  const _MinistryViewMode(this.label);
+  final String label;
+}
 
 /// Bakanlık / Ulusal Komuta Merkezi:
 /// - İl bazlı kan stoku ısı haritası (Harita + İl Kartları)
 /// - Kritik eşik alarmları ve bölgesel çağrı tetikleme
 /// - Mobil kan bağış aracı (Kan Otobüsü) rota ve yoğunluk yönetimi
-class MinistryCommandPage extends ConsumerWidget {
+/// - Faz V2-10: ROI, 112 ASOS/AFAD, Epidemiyoloji Radarı ve Executive View
+class MinistryCommandPage extends ConsumerStatefulWidget {
   const MinistryCommandPage({super.key});
+
+  @override
+  ConsumerState<MinistryCommandPage> createState() =>
+      _MinistryCommandPageState();
+}
+
+class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
+  _MinistryViewMode _viewMode = _MinistryViewMode.operational;
 
   Color _heatColor(ProvinceStockStatus p) {
     if (p.isCritical) return AppTheme.primaryRed;
@@ -279,12 +319,14 @@ class MinistryCommandPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(ministryCommandProvider);
     final crisis = ref.watch(crisisModeProvider);
     final campaigns = ref.watch(campaignsProvider);
     final sortedProvinces = [...state.provinces]
       ..sort((a, b) => a.fillPercent.compareTo(b.fillPercent));
+    final roiSummary = RoiEconomyService.computeSummary();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -431,6 +473,56 @@ class MinistryCommandPage extends ConsumerWidget {
             ),
           ),
 
+          const SizedBox(height: 14),
+          // Faz V2-10: Komuta Merkezi Görünüm Seçici (Lazy-Loaded)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final mode in _MinistryViewMode.values)
+                ChoiceChip(
+                  key: Key('ministry_mode_${mode.name}'),
+                  label: Text(mode.label),
+                  selected: _viewMode == mode,
+                  selectedColor: AppTheme.primaryRed,
+                  labelStyle: TextStyle(
+                    color:
+                        _viewMode == mode ? Colors.white : AppTheme.darkNavy,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                  ),
+                  onSelected: (_) => setState(() => _viewMode = mode),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          if (_viewMode == _MinistryViewMode.executive) ...[
+            ExecutiveDashboardView(
+              provinces: state.provinces,
+              roiSummary: roiSummary,
+            ),
+          ] else if (_viewMode == _MinistryViewMode.epidemiology) ...[
+            const EpidemiologyRadarCard(),
+            const SizedBox(height: 12),
+            const DataSovereigntyBadge(),
+          ] else if (_viewMode == _MinistryViewMode.digitalTwin) ...[
+            const DigitalTwinPanel(),
+          ] else if (_viewMode == _MinistryViewMode.federatedLearning) ...[
+            const FederatedLearningPanel(),
+          ] else if (_viewMode == _MinistryViewMode.irdpNetwork) ...[
+            const IrdpRareNetworkPanel(
+              actorRole: 'ministry',
+              requestingHospital: 'Ulusal Komuta Merkezi',
+            ),
+          ] else if (_viewMode == _MinistryViewMode.lookbackRecall) ...[
+            const LookbackRecallPanel(
+              actorRole: 'ministry',
+              actorName: 'Ulusal Komuta Merkezi',
+            ),
+          ] else if (_viewMode == _MinistryViewMode.siemSecurity) ...[
+            const SiemZeroTrustPanel(),
+          ] else ...[
           if (state.lastAlertMessage != null) ...[
             const SizedBox(height: 12),
             Container(
@@ -903,6 +995,28 @@ class MinistryCommandPage extends ConsumerWidget {
                 ),
               ),
             ),
+          const SizedBox(height: 16),
+          WhatIfCrisisSimulatorCard(provinces: state.provinces),
+          const SizedBox(height: 12),
+          const LiveTransferTrackerCard(),
+          const SizedBox(height: 12),
+          const LabWorkloadCard(),
+          const SizedBox(height: 12),
+          const DonorChurnCard(),
+          const SizedBox(height: 12),
+          const BiReportCard(
+            institutionName: 'T.C. Sağlık Bakanlığı Ulusal Komuta Merkezi',
+            isMinistry: true,
+          ),
+          const SizedBox(height: 12),
+          const SystemHealthPanel(),
+          const SizedBox(height: 12),
+          RoiEconomyCard(summary: roiSummary),
+          const SizedBox(height: 12),
+          const AsosAfadBridgeCard(isHospitalPortal: false),
+          const SizedBox(height: 12),
+          const DataSovereigntyBadge(),
+          ],
         ],
       ),
     );

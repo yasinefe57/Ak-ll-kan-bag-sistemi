@@ -110,6 +110,7 @@ class DonationAppointment {
     required this.timeSlot,
     required this.bloodGroup,
     this.donationTypeLabel = 'Tam Kan',
+    this.mhrsCode,
     this.isCancelled = false,
   });
 
@@ -121,6 +122,7 @@ class DonationAppointment {
   final String timeSlot;
   final String bloodGroup;
   final String donationTypeLabel;
+  final String? mhrsCode;
   final bool isCancelled;
 
   DonationAppointment copyWith({bool? isCancelled}) {
@@ -133,6 +135,7 @@ class DonationAppointment {
       timeSlot: timeSlot,
       bloodGroup: bloodGroup,
       donationTypeLabel: donationTypeLabel,
+      mhrsCode: mhrsCode,
       isCancelled: isCancelled ?? this.isCancelled,
     );
   }

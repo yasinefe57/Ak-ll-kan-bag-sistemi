@@ -14,6 +14,7 @@ import '../models/health_record_models.dart';
 import '../providers/health_record_provider.dart';
 import '../providers/offline_emergency_card_provider.dart';
 import '../services/offline_emergency_card_store.dart';
+import '../widgets/kvkk_portability_card.dart';
 import 'offline_emergency_card_page.dart';
 
 /// e-Nabız tarzı kişisel sağlık dosyası:
@@ -938,6 +939,8 @@ class HealthRecordPage extends ConsumerWidget {
               ],
             ),
           ),
+          const SizedBox(height: 16),
+          const KvkkPortabilityCard(),
         ],
       ),
     );

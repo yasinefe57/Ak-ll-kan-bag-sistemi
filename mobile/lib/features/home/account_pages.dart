@@ -5,6 +5,7 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/security/privacy_masker.dart';
 import '../../core/theme/accessibility_provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/data_sovereignty_badge.dart';
 import '../auth/providers/auth_provider.dart';
 import '../donor/providers/donor_provider.dart';
 import '../eligibility/providers/eligibility_provider.dart';
@@ -306,7 +307,7 @@ class SettingsPage extends ConsumerWidget {
           ),
         ),
         Card(
-          margin: const EdgeInsets.only(bottom: 10),
+          margin: const EdgeInsets.only(bottom: 12),
           child: ListTile(
             leading: const Icon(Icons.location_on_outlined),
             title: Text(l10n.isEnglish ? 'Location settings' : 'Konum ayarları'),
@@ -318,6 +319,8 @@ class SettingsPage extends ConsumerWidget {
             onTap: () => ref.read(liveMapProvider.notifier).openSettings(),
           ),
         ),
+        const DataSovereigntyBadge(),
+        const SizedBox(height: 12),
         Card(
           child: ListTile(
             leading: const Icon(Icons.logout, color: AppTheme.primaryRed),

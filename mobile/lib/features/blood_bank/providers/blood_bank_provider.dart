@@ -92,9 +92,11 @@ class BloodBankNotifier extends StateNotifier<BloodBankState> {
     required String timeSlot,
     required String bloodGroup,
     String donationTypeLabel = 'Tam Kan',
+    bool syncWithMhrs = false,
   }) {
     final now = DateTime.now();
     final suffix = (now.millisecondsSinceEpoch % 9000) + 1000;
+    final mhrsSuffix = (now.microsecondsSinceEpoch % 900000) + 100000;
     final appointment = DonationAppointment(
       id: 'apt-${now.millisecondsSinceEpoch}',
       code: 'AKB-$suffix',
@@ -104,6 +106,7 @@ class BloodBankNotifier extends StateNotifier<BloodBankState> {
       timeSlot: timeSlot,
       bloodGroup: bloodGroup,
       donationTypeLabel: donationTypeLabel,
+      mhrsCode: syncWithMhrs ? 'MHRS-KB-${now.year}-$mhrsSuffix' : null,
     );
     state = state.copyWith(
       appointments: [appointment, ...state.appointments],

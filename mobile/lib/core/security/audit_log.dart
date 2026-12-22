@@ -36,6 +36,90 @@ enum AuditAction {
   mobileBusRejected(
     'KAN_OTOBUSU_REDDEDILDI',
     'Mobil Kan Otobüsü Talebi Reddedildi',
+  ),
+  fefoTransferProposed(
+    'FEFO_TRANSFER_ONERILDI',
+    'FEFO Acil Transfer / Takas Teklifi',
+  ),
+  electronicSignatureApplied(
+    'E_IMZA_ONAYI',
+    '5070 Sayılı Kanun e-İmza Onayı',
+  ),
+  kvkkDataExported(
+    'KVKK_VERI_TASINABILIRLIK',
+    'KVKK Veri Taşınabilirliği Dışa Aktarımı',
+  ),
+  accountFreezeRequested(
+    'HESAP_DONDURMA',
+    'Hesap Dondurma Talebi',
+  ),
+  accountDeleteRequested(
+    'HESAP_SILME_TALEBI',
+    'Hesap ve Veri Silme Talebi',
+  ),
+  bedsideVerified(
+    'HASTA_BASI_DOGRULAMA',
+    'Hasta Başı Çift Barkod Doğrulandı',
+  ),
+  bedsideBlocked(
+    'HASTA_BASI_BLOKAJ',
+    'Hasta Başı Barkod Uyuşmazlığı — Blokaj',
+  ),
+  antibodyLockTriggered(
+    'ANTIKOR_GUVENLIK_KILIDI',
+    'Antikor/Reaksiyon Uyumsuzluğu Kilidi',
+  ),
+  labLoadBalanced(
+    'LAB_YUK_DENGELEME',
+    'Bölge Lab NAT/ELISA Yük Dengeleme',
+  ),
+  churnWinbackScheduled(
+    'CHURN_GERI_KAZANIM',
+    'Donör Geri Kazanım Bildirimi Planlandı',
+  ),
+  asosPreAlertDispatched(
+    'ASOS_AFAD_ON_HAZIRLIK',
+    '112 ASOS / AFAD Ön Hazırlık İstemi İletildi',
+  ),
+  asosStockReserved(
+    'ASOS_STOK_AYRILDI',
+    '112 ASOS / AFAD O Rh- Stok Ayrıldı',
+  ),
+  hemovigilanceReactionReported(
+    'HEMOVIJILANS_REAKSIYON',
+    'Ulusal Hemovijilans Reaksiyon Bildirimi Oluşturuldu',
+  ),
+  digitalTwinOrderApproved(
+    'DIJITAL_IKIZ_EMIR_ONAYI',
+    'Dijital İkiz Otonom Lojistik Emri Onaylandı',
+  ),
+  genotypicDonorPoolAssigned(
+    'GENOTIPIK_DONOR_HAVUZU',
+    'Kronik Hasta İçin Genotipik Donör Rezerve Edildi',
+  ),
+  federatedRoundExecuted(
+    'FEDERE_EGITIM_TURU',
+    'Federe Öğrenme Eğitim Turu Tamamlandı',
+  ),
+  irdpCrossBorderRequested(
+    'IRDP_NADIR_KAN_TALEBI',
+    'IRDP/WHO Sınır Ötesi Nadir Kan Talebi Oluşturuldu',
+  ),
+  lookbackRecallInitiated(
+    'LOOKBACK_RECALL_BASLATILDI',
+    'Geriye Dönük Acil Geri Çağırma (Recall) Başlatıldı',
+  ),
+  lookbackUnitQuarantined(
+    'LOOKBACK_KARANTINA_KILIDI',
+    'Lookback Ünitesi Karantinaya Alındı',
+  ),
+  siemSessionQuarantined(
+    'SIEM_OTURUM_KARANTINA',
+    'SIEM Şüpheli Oturum / IP Karantinaya Alındı',
+  ),
+  zeroTrustStepUpVerified(
+    'ZERO_TRUST_STEP_UP',
+    'Zero-Trust Adım-Yükseltme (Step-Up) Doğrulandı',
   );
 
   const AuditAction(this.code, this.label);

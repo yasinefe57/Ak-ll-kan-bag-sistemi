@@ -7,6 +7,7 @@ import '../../donor/models/donor_models.dart';
 import '../models/hemovigilance_models.dart';
 import '../services/certificate_exporter.dart';
 import '../services/certificate_pdf_builder.dart';
+import '../services/hemovigilance_ledger_service.dart';
 
 /// Donörün bağış geçmişine tıkladığında açılan:
 /// 1) "Kanım Nerede?" 5 Aşamalı Canlı Hemovijilans Zaman Çizelgesi
@@ -38,8 +39,9 @@ class _BloodJourneySheet extends StatefulWidget {
 }
 
 class _BloodJourneySheetState extends State<_BloodJourneySheet> {
-  int _tab = 0; // 0: Kanım Nerede?, 1: Hayat Kurtaran Sertifikası
+  int _tab = 0; // 0: Kanım Nerede?, 1: Hayat Kurtaran Sertifikası, 2: SHA-256 Zincir
   bool _exporting = false;
+  LedgerVerificationResult? _ledgerResult;
 
   String _formatDateTime(DateTime dt) =>
       '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}.${dt.year} '
@@ -156,7 +158,7 @@ class _BloodJourneySheetState extends State<_BloodJourneySheet> {
                 Expanded(
                   child: ChoiceChip(
                     key: const Key('hvj_tab_certificate'),
-                    label: const Center(child: Text('QR Sertifika & PDF')),
+                    label: const Center(child: Text('QR Sertifika')),
                     selected: _tab == 1,
                     selectedColor: AppTheme.primaryRed,
                     labelStyle: TextStyle(
@@ -164,6 +166,20 @@ class _BloodJourneySheetState extends State<_BloodJourneySheet> {
                       fontWeight: FontWeight.w700,
                     ),
                     onSelected: (_) => setState(() => _tab = 1),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ChoiceChip(
+                    key: const Key('hvj_tab_ledger'),
+                    label: const Center(child: Text('SHA-256 Zincir')),
+                    selected: _tab == 2,
+                    selectedColor: AppTheme.primaryRed,
+                    labelStyle: TextStyle(
+                      color: _tab == 2 ? Colors.white : AppTheme.darkNavy,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    onSelected: (_) => setState(() => _tab = 2),
                   ),
                 ),
               ],
@@ -174,11 +190,128 @@ class _BloodJourneySheetState extends State<_BloodJourneySheet> {
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(20),
-              child: _tab == 0 ? _buildTimeline() : _buildCertificate(),
+              child: _tab == 0
+                  ? _buildTimeline()
+                  : _tab == 1
+                      ? _buildCertificate()
+                      : _buildLedger(),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildLedger() {
+    final chain = HemovigilanceLedgerService.buildChain(widget.record);
+    final result = _ledgerResult;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Değiştirilemez SHA-256 Hemovijilans Zinciri',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Her yaşam döngüsü adımı bir önceki bloğun SHA-256 özetiyle kriptografik olarak zincirlenir.',
+          style: TextStyle(fontSize: 12, color: AppTheme.slateMuted),
+        ),
+        const SizedBox(height: 12),
+        for (final b in chain)
+          Container(
+            key: Key('ledger_block_${b.index}'),
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF9F6F8),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE6DDE2)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Blok #${b.index} • ${b.stageTitle}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Zaman: ${_formatDateTime(b.timestamp)}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.slateMuted,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Hash: ${b.hash.substring(0, 24)}...',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11,
+                    color: AppTheme.darkNavy,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 8),
+        ElevatedButton.icon(
+          key: const Key('ledger_verify_btn'),
+          onPressed: () {
+            setState(() {
+              _ledgerResult = HemovigilanceLedgerService.verifyChain(chain);
+            });
+          },
+          icon: const Icon(Icons.verified_outlined),
+          label: const Text('Zincir Bütünlüğünü Doğrula'),
+        ),
+        if (result != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            key: const Key('ledger_verify_result'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: result.isValid
+                  ? const Color(0xFFECFDF5)
+                  : const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: result.isValid
+                    ? AppTheme.successGreen
+                    : AppTheme.primaryRedDark,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  result.isValid ? Icons.verified : Icons.error_outline,
+                  color: result.isValid
+                      ? AppTheme.successGreen
+                      : AppTheme.primaryRedDark,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    result.message,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: result.isValid
+                          ? const Color(0xFF065F46)
+                          : AppTheme.primaryRedDark,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 

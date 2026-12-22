@@ -64,6 +64,7 @@ class _AppointmentSlotSheetState extends ConsumerState<_AppointmentSlotSheet> {
   int _selectedDayOffset = 0;
   String _selectedSlot = _timeSlots.first;
   DonationType _selectedType = DonationType.wholeBlood;
+  bool _syncWithMhrs = true;
 
   String _formatDay(DateTime dt) {
     const days = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -94,6 +95,7 @@ class _AppointmentSlotSheetState extends ConsumerState<_AppointmentSlotSheet> {
           timeSlot: _selectedSlot,
           bloodGroup: user?.bloodGroup ?? '0-',
           donationTypeLabel: _selectedType.label,
+          syncWithMhrs: _syncWithMhrs,
         );
     Navigator.of(context).pop(appointment);
   }
@@ -254,7 +256,30 @@ class _AppointmentSlotSheetState extends ConsumerState<_AppointmentSlotSheet> {
                 ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8F5F7),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE7DCE0)),
+            ),
+            child: SwitchListTile(
+              key: const Key('appointment_mhrs_switch'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              title: const Text(
+                'MHRS ile Senkronize Et (Simülasyon)',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text(
+                'Merkezi Hekim Randevu Sistemi kodu üretir',
+                style: TextStyle(fontSize: 11.5, color: AppTheme.slateMuted),
+              ),
+              value: _syncWithMhrs,
+              activeColor: AppTheme.primaryRed,
+              onChanged: (v) => setState(() => _syncWithMhrs = v),
+            ),
+          ),
+          const SizedBox(height: 16),
           ElevatedButton.icon(
             onPressed: _confirm,
             style: ElevatedButton.styleFrom(
