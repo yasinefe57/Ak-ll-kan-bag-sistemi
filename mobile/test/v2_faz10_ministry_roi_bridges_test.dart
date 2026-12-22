@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:akilli_kan_bagisi/core/widgets/data_sovereignty_badge.dart';
 import 'package:akilli_kan_bagisi/features/blood_bank/providers/blood_bank_provider.dart';
 import 'package:akilli_kan_bagisi/features/hospital/services/hemovigilance_reaction_service.dart';

@@ -6,7 +6,6 @@ import '../../../core/widgets/empty_state_card.dart';
 import '../../../core/widgets/skeleton_widgets.dart';
 import '../../blood_bank/providers/blood_bank_provider.dart';
 import '../../blood_bank/widgets/appointment_prep_card.dart';
-import '../../eligibility/models/donation_types.dart';
 import '../../eligibility/providers/eligibility_provider.dart';
 import '../../eligibility/widgets/eligibility_assistant_sheet.dart';
 import '../../eligibility/widgets/pre_donation_screening_sheet.dart';

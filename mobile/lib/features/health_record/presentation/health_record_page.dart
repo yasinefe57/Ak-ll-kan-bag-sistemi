@@ -7,7 +7,6 @@ import '../../../core/widgets/skeleton_widgets.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../donor/providers/donor_provider.dart';
 import '../../eligibility/models/donation_types.dart';
-import '../../eligibility/models/medical_eligibility.dart';
 import '../../eligibility/providers/eligibility_provider.dart';
 import '../../eligibility/widgets/pre_donation_screening_sheet.dart';
 import '../models/health_record_models.dart';

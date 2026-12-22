@@ -5,7 +5,6 @@ import 'package:akilli_kan_bagisi/features/hospital/services/iso15189_calibratio
 import 'package:akilli_kan_bagisi/features/hospital/services/resource_consumable_service.dart';
 import 'package:akilli_kan_bagisi/features/hospital/widgets/iso15189_calibration_panel.dart';
 import 'package:akilli_kan_bagisi/features/hospital/widgets/resource_consumable_panel.dart';
-import 'package:akilli_kan_bagisi/features/ministry/models/disaster_recovery_models.dart';
 import 'package:akilli_kan_bagisi/features/ministry/services/disaster_recovery_service.dart';
 import 'package:akilli_kan_bagisi/features/ministry/widgets/disaster_recovery_panel.dart';
 import 'package:flutter/material.dart';
