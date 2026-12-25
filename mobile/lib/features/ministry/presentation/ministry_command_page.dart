@@ -18,6 +18,8 @@ import '../providers/ministry_provider.dart';
 import '../services/roi_economy_service.dart';
 import '../widgets/asos_afad_bridge_card.dart';
 import '../widgets/bi_report_card.dart';
+import '../widgets/crisis_communication_panel.dart';
+import '../widgets/cross_border_bridge_panel.dart';
 import '../widgets/digital_twin_panel.dart';
 import '../widgets/disaster_recovery_panel.dart';
 import '../widgets/donor_churn_card.dart';
@@ -43,7 +45,9 @@ enum _MinistryViewMode {
   siemSecurity('SIEM & Zero-Trust'),
   resources('Kaynak & Sarf'),
   iso15189('ISO 15189 Kalite'),
-  disasterRecovery('İş Sürekliliği (DR)');
+  disasterRecovery('İş Sürekliliği (DR)'),
+  crisisComms('Kriz İletişimi'),
+  crossBorderBridge('Sınır Ötesi Köprü');
 
   const _MinistryViewMode(this.label);
   final String label;
@@ -540,6 +544,16 @@ class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
             ),
           ] else if (_viewMode == _MinistryViewMode.disasterRecovery) ...[
             const DisasterRecoveryPanel(
+              actorRole: 'ministry',
+              actorName: 'Ulusal Komuta Merkezi',
+            ),
+          ] else if (_viewMode == _MinistryViewMode.crisisComms) ...[
+            const CrisisCommunicationPanel(
+              actorRole: 'ministry',
+              actorName: 'Ulusal Komuta Merkezi',
+            ),
+          ] else if (_viewMode == _MinistryViewMode.crossBorderBridge) ...[
+            const CrossBorderBridgePanel(
               actorRole: 'ministry',
               actorName: 'Ulusal Komuta Merkezi',
             ),

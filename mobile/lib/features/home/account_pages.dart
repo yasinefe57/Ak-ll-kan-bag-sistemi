@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/connectivity/lite_mode_provider.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/security/privacy_masker.dart';
 import '../../core/theme/accessibility_provider.dart';
@@ -159,10 +160,62 @@ class SettingsPage extends ConsumerWidget {
     final a11y = ref.watch(accessibilityProvider);
     final lang = ref.watch(localeProvider);
     final l10n = ref.watch(l10nProvider);
+    final liteState = ref.watch(liteModeProvider);
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        // Düşük İnternet (2G / Kırsal) Lite Modu Kartı
+        Card(
+          key: const Key('settings_lite_mode_card'),
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  key: const Key('settings_lite_mode_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Lite / Düşük Veri Modu (2G / Kırsal)',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: const Text(
+                    'Ağır görselleri, animasyonları ve harita katmanlarını kapatır; metin tabanlı minimum veri tüketimiyle çalışır.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  value: liteState.enabled,
+                  activeColor: AppTheme.primaryRed,
+                  onChanged: (v) =>
+                      ref.read(liteModeProvider.notifier).setEnabled(v),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('settings_simulate_2g_btn'),
+                      onPressed: () => ref
+                          .read(liteModeProvider.notifier)
+                          .simulateSlowConnection(),
+                      icon: const Icon(Icons.network_check_rounded, size: 18),
+                      label: const Text('Yavaş Bağlantı (2G) Simüle Et'),
+                    ),
+                    if (liteState.lowBandwidthDetected)
+                      TextButton(
+                        onPressed: () => ref
+                            .read(liteModeProvider.notifier)
+                            .restoreNormalConnection(),
+                        child: const Text('Normal Bağlantıya Dön'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
         // WCAG Erişilebilirlik Kartı
         Card(
           key: const Key('settings_accessibility_card'),

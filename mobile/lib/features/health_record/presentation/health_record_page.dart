@@ -7,6 +7,7 @@ import '../../../core/widgets/skeleton_widgets.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../donor/providers/donor_provider.dart';
 import '../../eligibility/models/donation_types.dart';
+import '../../eligibility/models/medical_eligibility.dart';
 import '../../eligibility/providers/eligibility_provider.dart';
 import '../../eligibility/widgets/pre_donation_screening_sheet.dart';
 import '../models/health_record_models.dart';
@@ -14,6 +15,7 @@ import '../models/mini_checkup_models.dart';
 import '../providers/health_record_provider.dart';
 import '../providers/offline_emergency_card_provider.dart';
 import '../services/offline_emergency_card_store.dart';
+import '../widgets/family_network_tab.dart';
 import '../widgets/kvkk_portability_card.dart';
 import '../widgets/mini_checkup_card.dart';
 import 'offline_emergency_card_page.dart';
@@ -23,8 +25,15 @@ import 'offline_emergency_card_page.dart';
 /// - Enfeksiyon / seroloji tarama sonuçları
 /// - Düzenlenebilir Acil Durum Sağlık Kartı (ICE)
 /// - Dijital Bağışçı Takdir Sertifikası ve Tıbbi Rehber
-class HealthRecordPage extends ConsumerWidget {
+class HealthRecordPage extends ConsumerStatefulWidget {
   const HealthRecordPage({super.key});
+
+  @override
+  ConsumerState<HealthRecordPage> createState() => _HealthRecordPageState();
+}
+
+class _HealthRecordPageState extends ConsumerState<HealthRecordPage> {
+  int _activeTab = 0;
 
   String _formatDate(DateTime dt) =>
       '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}.${dt.year}';
@@ -198,7 +207,7 @@ class HealthRecordPage extends ConsumerWidget {
     medCtrl.dispose();
     notesCtrl.dispose();
 
-    if (saved == true && context.mounted) {
+    if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: AppTheme.successGreen,
@@ -209,7 +218,7 @@ class HealthRecordPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final user = ref.watch(authProvider.select((s) => s.user));
     final donorProfile =
         ref.watch(donorDashboardProvider.select((s) => s.profile));
@@ -228,7 +237,39 @@ class HealthRecordPage extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Üst Kişisel Sağlık Dosyası Özet Kartı
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                key: const Key('health_record_main_tab_chip'),
+                label: const Text('Sağlık Dosyam'),
+                selected: _activeTab == 0,
+                selectedColor: AppTheme.primaryRed,
+                labelStyle: TextStyle(
+                  color: _activeTab == 0 ? Colors.white : AppTheme.darkNavy,
+                  fontWeight: FontWeight.w700,
+                ),
+                onSelected: (_) => setState(() => _activeTab = 0),
+              ),
+              ChoiceChip(
+                key: const Key('health_record_family_tab_chip'),
+                label: const Text('Aile & Yakın Çevre Kan Ağı'),
+                selected: _activeTab == 1,
+                selectedColor: AppTheme.primaryRed,
+                labelStyle: TextStyle(
+                  color: _activeTab == 1 ? Colors.white : AppTheme.darkNavy,
+                  fontWeight: FontWeight.w700,
+                ),
+                onSelected: (_) => setState(() => _activeTab = 1),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_activeTab == 1)
+            const FamilyNetworkTab()
+          else ...[
+            // Üst Kişisel Sağlık Dosyası Özet Kartı
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -952,6 +993,7 @@ class HealthRecordPage extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
           const KvkkPortabilityCard(),
+          ],
         ],
       ),
     );

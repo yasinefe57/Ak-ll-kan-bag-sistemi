@@ -7,6 +7,7 @@ import '../../eligibility/providers/eligibility_provider.dart';
 import '../../eligibility/widgets/pre_donation_screening_sheet.dart';
 import '../models/blood_bank_models.dart';
 import '../providers/blood_bank_provider.dart';
+import '../widgets/center_queue_panel.dart';
 import '../widgets/stock_forecast_chart.dart';
 
 /// Profesyonel Kan Stoku, Kan Grubu Uyumluluk Hesaplayıcı ve Randevularım Merkezi.
@@ -28,6 +29,7 @@ class BloodStockAndGuidePage extends ConsumerStatefulWidget {
 class _BloodStockAndGuidePageState
     extends ConsumerState<BloodStockAndGuidePage> {
   String _selectedBloodGroup = '0-';
+  bool _showCenterQueue = false;
 
   Color _stockColor(BloodStockLevel level) {
     switch (level) {
@@ -133,6 +135,30 @@ class _BloodStockAndGuidePageState
               ],
             ),
           ),
+          const SizedBox(height: 18),
+
+          // Canlı Merkez Yoğunluğu & Online Sıra (Lazy-Loaded)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                key: const Key('blood_bank_center_queue_chip'),
+                label: const Text('Canlı Merkez Yoğunluğu & Online Sıra'),
+                selected: _showCenterQueue,
+                selectedColor: AppTheme.primaryRed,
+                labelStyle: TextStyle(
+                  color: _showCenterQueue ? Colors.white : AppTheme.darkNavy,
+                  fontWeight: FontWeight.w700,
+                ),
+                onSelected: (v) => setState(() => _showCenterQueue = v),
+              ),
+            ],
+          ),
+          if (_showCenterQueue) ...[
+            const SizedBox(height: 12),
+            const CenterQueuePanel(),
+          ],
           const SizedBox(height: 18),
 
           // 7–14 Günlük Yapay Zeka Stok Tükenme Tahmini ve Kritik Azalma Uyarıları

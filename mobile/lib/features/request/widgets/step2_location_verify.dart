@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../models/blood_request_model.dart';
 import '../providers/emergency_request_provider.dart';
 
 /// Adım 2: Hastane Adı, Bölüm, Hasta Protokol/Barkod Numarası (zorunlu)

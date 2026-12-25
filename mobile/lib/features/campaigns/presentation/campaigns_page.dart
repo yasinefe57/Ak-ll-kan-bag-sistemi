@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../models/campaign_models.dart';
 import '../providers/campaigns_provider.dart';
+import '../widgets/ambassador_panel.dart';
 
 /// Üniversite & Kurumsal Kampanya Modülü:
 /// - Üniversite / Kurum Kodu ile katılım (ITU-2026, ODTU-KAN, THY-GONULLU...)
@@ -18,6 +19,7 @@ class CampaignsPage extends ConsumerStatefulWidget {
 
 class _CampaignsPageState extends ConsumerState<CampaignsPage> {
   final TextEditingController _codeCtrl = TextEditingController();
+  bool _showAmbassadorTab = false;
 
   @override
   void dispose() {
@@ -282,6 +284,39 @@ class _CampaignsPageState extends ConsumerState<CampaignsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Faz V2-16: Kurumsal Kampanyalar / Gönüllü Kan Elçisi (Lazy-Loaded) Sekme Seçici
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                key: const Key('campaigns_tab_corporate'),
+                label: const Text('Kurumsal Kampanyalar'),
+                selected: !_showAmbassadorTab,
+                selectedColor: AppTheme.primaryRed,
+                labelStyle: TextStyle(
+                  color: !_showAmbassadorTab ? Colors.white : AppTheme.darkNavy,
+                  fontWeight: FontWeight.w800,
+                ),
+                onSelected: (_) => setState(() => _showAmbassadorTab = false),
+              ),
+              ChoiceChip(
+                key: const Key('campaigns_tab_ambassador'),
+                label: const Text('Gönüllü Kan Elçisi'),
+                selected: _showAmbassadorTab,
+                selectedColor: AppTheme.primaryRed,
+                labelStyle: TextStyle(
+                  color: _showAmbassadorTab ? Colors.white : AppTheme.darkNavy,
+                  fontWeight: FontWeight.w800,
+                ),
+                onSelected: (_) => setState(() => _showAmbassadorTab = true),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_showAmbassadorTab)
+            const AmbassadorPanel(actorRole: 'donor')
+          else ...[
           // Üst Kampanya Hero & Kurum Kodu Girişi
           Container(
             padding: const EdgeInsets.all(20),
@@ -616,6 +651,7 @@ class _CampaignsPageState extends ConsumerState<CampaignsPage> {
                 ),
               ),
             ),
+          ],
         ],
       ),
     );

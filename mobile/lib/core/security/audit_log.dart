@@ -57,6 +57,14 @@ enum AuditAction {
     'HESAP_SILME_TALEBI',
     'Hesap ve Veri Silme Talebi',
   ),
+  familyNetworkAlertSent(
+    'AILE_AGI_ACIL_CAGRI',
+    'Aile & Yakın Çevre Kan Ağı Acil Çağrısı',
+  ),
+  autologousReservationLocked(
+    'OTOLOG_REZERVASYON_KILIDI',
+    'Otolog Kan Ünitesi Rezervasyon Kilidi',
+  ),
   bedsideVerified(
     'HASTA_BASI_DOGRULAMA',
     'Hasta Başı Çift Barkod Doğrulandı',
@@ -164,6 +172,26 @@ enum AuditAction {
   drFailoverDrillExecuted(
     'DR_FAILOVER_TATBIKAT',
     'Aktif-Aktif Veri Merkezi Failover Tatbikatı Tamamlandı',
+  ),
+  ambassadorInviteGenerated(
+    'ELCI_DAVET_KODU',
+    'Gönüllü Kan Elçisi Özel Davet Kodu/Linki Üretildi',
+  ),
+  loyaltyCouponRedeemed(
+    'TESVIK_KUPON_TALEBI',
+    'Sağlık & Sosyal Teşvik QR Kuponu Talep Edildi',
+  ),
+  crisisBroadcastSimulated(
+    'KRIZ_ILETISIM_YAYIN',
+    'Kriz İletişimi & Kamu Spotu Yayın Simülasyonu Başlatıldı',
+  ),
+  crossBorderBridgeCreated(
+    'SINIR_OTESI_KOPRU_KAYDI',
+    'Sınır Ötesi Afet ve Kan Köprüsü Talebi/Teklifi Oluşturuldu',
+  ),
+  crossBorderCustomsAdvanced(
+    'SINIR_OTESI_GUMRUK_ADIMI',
+    'Sınır Ötesi Gümrük Hızlı Geçiş Evrak Durumu Güncellendi',
   );
 
   const AuditAction(this.code, this.label);

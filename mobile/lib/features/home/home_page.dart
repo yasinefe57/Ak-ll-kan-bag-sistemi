@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../core/connectivity/lite_mode_provider.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/security/app_security_config.dart';
 import '../../core/theme/accessibility_provider.dart';
@@ -25,6 +26,7 @@ import '../request/providers/emergency_request_provider.dart';
 import 'account_pages.dart';
 import 'dashboard_view.dart';
 import 'widgets/brand_art.dart';
+import 'widgets/lite_mode_shell.dart';
 
 class _NavItem {
   const _NavItem({
@@ -288,6 +290,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     final wide = MediaQuery.sizeOf(context).width >= 1000;
     final l10n = ref.watch(l10nProvider);
     final a11y = ref.watch(accessibilityProvider);
+    final liteEnabled = ref.watch(liteModeProvider.select((s) => s.enabled));
 
     final items = _buildNavItems(role, l10n);
     final safeIndex = _selectedIndex.clamp(0, items.length - 1);
@@ -296,27 +299,33 @@ class _HomePageState extends ConsumerState<HomePage> {
     final mapIndex = items.indexWhere((i) => i.icon == Icons.place_outlined);
 
     // Lazy rendering: yalnızca aktif ekran çizilir (gereksiz render ve bellek yükü önlenir).
-    final activePage = KeyedSubtree(
-      key: ValueKey('${role.apiValue}_$safeIndex'),
-      child: activeItem.builder(),
-    );
+    final activePage = liteEnabled
+        ? const LiteModeShell()
+        : KeyedSubtree(
+            key: ValueKey('${role.apiValue}_$safeIndex'),
+            child: activeItem.builder(),
+          );
 
-    final showFab = activeItem.icon == Icons.place_outlined ||
-        activeItem.icon == Icons.emergency_outlined;
+    final showFab = !liteEnabled &&
+        (activeItem.icon == Icons.place_outlined ||
+            activeItem.icon == Icons.emergency_outlined);
 
     return Scaffold(
       body: SafeArea(
         child: Row(
           children: [
-            if (wide) _sidebar(items, safeIndex, pending, role, l10n),
+            if (wide && !liteEnabled)
+              _sidebar(items, safeIndex, pending, role, l10n),
             Expanded(
               child: Column(
                 children: [
-                  CrisisModeBanner(
-                    onActionPressed: mapIndex >= 0 && safeIndex != mapIndex
-                        ? () => _go(mapIndex)
-                        : null,
-                  ),
+                  const LiteModeSuggestionBanner(),
+                  if (!liteEnabled)
+                    CrisisModeBanner(
+                      onActionPressed: mapIndex >= 0 && safeIndex != mapIndex
+                          ? () => _go(mapIndex)
+                          : null,
+                    ),
                   _header(
                     wide: wide,
                     pending: pending,
@@ -327,6 +336,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                     notifIndex: notifIndex,
                     l10n: l10n,
                     a11y: a11y,
+                    liteEnabled: liteEnabled,
                   ),
                   Expanded(
                     child: Center(
@@ -386,6 +396,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     required int notifIndex,
     required AppLocalizations l10n,
     required AccessibilitySettings a11y,
+    required bool liteEnabled,
   }) {
     final isDonorHome = !role.isInstitutional && safeIndex == 0;
     return Padding(
@@ -417,6 +428,43 @@ class _HomePageState extends ConsumerState<HomePage> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          // Tek Tıkla Lite / Düşük Veri Modu Geçişi
+          InkWell(
+            key: const Key('header_lite_mode_toggle'),
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => ref.read(liteModeProvider.notifier).toggle(),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 36),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                color: liteEnabled ? AppTheme.primaryRed : Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: liteEnabled ? AppTheme.primaryRed : AppTheme.borderLight,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.bolt_rounded,
+                    size: 15,
+                    color: liteEnabled ? Colors.white : AppTheme.darkNavy,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    'Lite',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: liteEnabled ? Colors.white : AppTheme.darkNavy,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(width: 6),

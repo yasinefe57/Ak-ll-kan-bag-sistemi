@@ -16,8 +16,10 @@ import '../widgets/badge_showcase_grid.dart';
 import '../widgets/cooldown_countdown_card.dart';
 import '../widgets/digital_donor_form_sheet.dart';
 import '../widgets/donation_history_list.dart';
+import '../widgets/donor_autologous_card.dart';
 import '../widgets/donor_vital_trend_card.dart';
 import '../widgets/exchange_code_redeem_sheet.dart';
+import '../widgets/loyalty_rewards_panel.dart';
 import '../widgets/official_medal_progress_card.dart';
 import '../widgets/platelet_vigil_calendar_panel.dart';
 import '../widgets/recovery_coach_card.dart';
@@ -37,6 +39,8 @@ class DonorDashboardPage extends ConsumerStatefulWidget {
 }
 
 class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
+  bool _showLoyaltyTab = false;
+
   @override
   void initState() {
     super.initState();
@@ -100,6 +104,42 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
           96,
         ),
         children: [
+          // Faz V2-16: Bağışçı Özeti / Teşvik Puanı & Avantajlar (Lazy-Loaded)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                key: const Key('donor_tab_overview'),
+                label: const Text('Bağışçı Özeti'),
+                selected: !_showLoyaltyTab,
+                selectedColor: AppTheme.primaryRed,
+                labelStyle: TextStyle(
+                  color: !_showLoyaltyTab ? Colors.white : AppTheme.darkNavy,
+                  fontWeight: FontWeight.w800,
+                ),
+                onSelected: (_) => setState(() => _showLoyaltyTab = false),
+              ),
+              ChoiceChip(
+                key: const Key('donor_tab_loyalty'),
+                label: const Text('Teşvik Puanı & Avantajlar'),
+                selected: _showLoyaltyTab,
+                selectedColor: AppTheme.primaryRed,
+                labelStyle: TextStyle(
+                  color: _showLoyaltyTab ? Colors.white : AppTheme.darkNavy,
+                  fontWeight: FontWeight.w800,
+                ),
+                onSelected: (_) => setState(() => _showLoyaltyTab = true),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (_showLoyaltyTab)
+            LoyaltyRewardsPanel(
+              actorRole: 'donor',
+              donorName: profile.donorName,
+            )
+          else ...[
           // Dijital Bağışçı & Tıbbi Uygunluk Kartı
           Container(
             padding: const EdgeInsets.all(18),
@@ -375,6 +415,8 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
           const SizedBox(height: AppSpacing.md),
           const DonorVitalTrendCard(),
           const SizedBox(height: AppSpacing.md),
+          const DonorAutologousCard(),
+          const SizedBox(height: AppSpacing.md),
           OutlinedButton.icon(
             key: const Key('open_digital_donor_form_btn'),
             onPressed: () => showDigitalDonorFormSheet(
@@ -397,6 +439,7 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
               donorName: profile.donorName,
             ),
           ),
+          ],
         ],
       ),
     );

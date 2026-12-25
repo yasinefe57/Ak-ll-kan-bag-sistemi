@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/empty_state_card.dart';
 import '../../../core/widgets/skeleton_widgets.dart';
+import '../../blood_bank/widgets/center_queue_panel.dart';
 import '../../ministry/models/ministry_models.dart';
 import '../../ministry/providers/crisis_mode_provider.dart';
 import '../../ministry/providers/ministry_provider.dart';
@@ -187,6 +188,48 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
                   activeFilter: activeFilter,
                   onSelected: (cat) =>
                       ref.read(liveMapProvider.notifier).setFilter(cat),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    8,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      key: const Key('map_open_center_queue_btn'),
+                      onPressed: () {
+                        showModalBottomSheet<void>(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.white,
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(20),
+                            ),
+                          ),
+                          builder: (_) => const SafeArea(
+                            child: SingleChildScrollView(
+                              padding: EdgeInsets.all(16),
+                              child: CenterQueuePanel(),
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.confirmation_number_outlined,
+                        color: AppTheme.primaryRed,
+                      ),
+                      label: const Text(
+                        'Canlı Merkez Yoğunluğu & Online Sıra Al',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               SliverToBoxAdapter(

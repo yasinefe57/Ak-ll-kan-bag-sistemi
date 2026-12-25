@@ -30,6 +30,7 @@ import '../widgets/medula_billing_card.dart';
 import '../widgets/reaction_report_sheet.dart';
 import '../widgets/resource_consumable_panel.dart';
 import '../widgets/surgery_exchange_panel.dart';
+import '../widgets/autologous_donation_panel.dart';
 
 const _departments = <String>[
   'Acil Servis (Kırmızı Alan)',
@@ -1237,6 +1238,7 @@ enum _HospitalRndTab {
   plateletVigil,
   resources,
   iso15189,
+  autologous,
 }
 
 /// Faz V2-11: Talasemi/Orak Hücre Genotipik Eşleştirme ve IRDP/WHO Nadir Kan Ağı
@@ -1399,6 +1401,25 @@ class _HospitalRndLazySectionState extends State<_HospitalRndLazySection> {
                 });
               },
             ),
+            ChoiceChip(
+              key: const Key('hospital_rnd_autologous_chip'),
+              label: const Text('Otolog Bağışlar'),
+              selected: _activeTab == _HospitalRndTab.autologous,
+              selectedColor: AppTheme.primaryRed,
+              labelStyle: TextStyle(
+                color: _activeTab == _HospitalRndTab.autologous
+                    ? Colors.white
+                    : AppTheme.darkNavy,
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (selected) {
+                setState(() {
+                  _activeTab = selected
+                      ? _HospitalRndTab.autologous
+                      : _HospitalRndTab.none;
+                });
+              },
+            ),
           ],
         ),
         if (_activeTab == _HospitalRndTab.genotypic) ...[
@@ -1438,6 +1459,12 @@ class _HospitalRndLazySectionState extends State<_HospitalRndLazySection> {
           Iso15189CalibrationPanel(
             actorRole: 'hospital',
             actorName: widget.hospitalName,
+          ),
+        ] else if (_activeTab == _HospitalRndTab.autologous) ...[
+          const SizedBox(height: 12),
+          AutologousDonationPanel(
+            hospitalName: widget.hospitalName,
+            actorRole: 'hospital',
           ),
         ],
       ],
