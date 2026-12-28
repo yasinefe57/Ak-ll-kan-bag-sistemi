@@ -762,6 +762,25 @@ class RequestModerationNotifier extends StateNotifier<RequestModerationState> {
     return renewed;
   }
 
+  /// Hekim 24 saati beklemeden "İhtiyaç Karşılandı / Yayından Kaldır" dediğinde.
+  BloodRequestItem? closeRequestAsFulfilled(String requestId, {DateTime? now}) {
+    final actor = _ref.read(authProvider).user;
+    final closed = _repository.closeRequestAsFulfilled(requestId);
+    if (closed == null) return null;
+
+    _auditLog.record(
+      action: AuditAction.requestAutoArchivedTtl,
+      actorName: actor?.fullName ?? 'Hastane Hekimi',
+      actorRole: actor?.role.apiValue ?? 'hospital',
+      targetId: closed.id,
+      detail: 'İhtiyaç karşılandı; hekim tarafından yayından kaldırıldı.',
+      timestamp: now,
+    );
+    _ref.read(activeRequestsProvider.notifier).updateOrRemoveItem(closed);
+    refresh(now: now);
+    return closed;
+  }
+
   /// Donör/Hastane tarafında "Şüpheli Talep Bildir" aksiyonu.
   /// 3 rapora ulaşan talep otomatik gizlenir ve tüm işlemler Audit Log'a yazılır.
   BloodRequestItem reportSuspiciousRequest({

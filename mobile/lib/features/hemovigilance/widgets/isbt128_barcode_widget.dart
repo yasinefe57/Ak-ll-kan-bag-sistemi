@@ -63,8 +63,10 @@ class Isbt128BarcodeCard extends StatelessWidget {
           SizedBox(
             height: compact ? 38 : 48,
             width: double.infinity,
-            child: CustomPaint(
-              painter: _Code128BarsPainter(seed: unit.dinWithCheck),
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _Code128BarsPainter(seed: unit.dinWithCheck),
+              ),
             ),
           ),
           const SizedBox(height: 6),

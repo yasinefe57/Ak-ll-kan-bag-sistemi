@@ -64,6 +64,10 @@ enum RequestVerificationStatus {
   hiddenSuspicious(
     'hidden_suspicious',
     'Şüpheli Bildirim Nedeniyle Gizlendi',
+  ),
+  fulfilledClosed(
+    'fulfilled_closed',
+    'İhtiyaç Karşılandı — Yayından Kaldırıldı',
   );
 
   const RequestVerificationStatus(this.apiValue, this.label);
@@ -98,6 +102,7 @@ class BloodRequestItem {
     required this.approximateArea,
     required this.bloodGroup,
     required this.unitsNeeded,
+    this.unitsFulfilled = 0,
     required this.urgency,
     required this.latitude,
     required this.longitude,
@@ -121,6 +126,7 @@ class BloodRequestItem {
   final String approximateArea;
   final String bloodGroup;
   final int unitsNeeded;
+  final int unitsFulfilled;
   final RequestUrgency urgency;
   final double latitude;
   final double longitude;
@@ -163,12 +169,33 @@ class BloodRequestItem {
   bool isExpiredAt(DateTime now) =>
       now.difference(effectiveRenewedAt) >= ttlDuration;
 
+  /// Yayından kalkmasına kalan TTL süresi.
+  Duration remainingTtlAt([DateTime? now]) {
+    final check = now ?? DateTime.now();
+    final elapsed = check.difference(effectiveRenewedAt);
+    final rem = ttlDuration - elapsed;
+    return rem.isNegative ? Duration.zero : rem;
+  }
+
+  /// Örn. "24 sa 00 dk" veya "16 sa 40 dk".
+  String formattedRemainingTtl({DateTime? now}) {
+    final rem = remainingTtlAt(now);
+    final hours = rem.inHours;
+    final minutes = rem.inMinutes.remainder(60);
+    return '$hours sa ${minutes.toString().padLeft(2, '0')} dk';
+  }
+
+  double get fulfillmentProgress => unitsNeeded <= 0
+      ? 0
+      : (unitsFulfilled / unitsNeeded).clamp(0.0, 1.0);
+
   BloodRequestItem copyWith({
     String? id,
     String? hospitalName,
     String? approximateArea,
     String? bloodGroup,
     int? unitsNeeded,
+    int? unitsFulfilled,
     RequestUrgency? urgency,
     double? latitude,
     double? longitude,
@@ -192,6 +219,7 @@ class BloodRequestItem {
       approximateArea: approximateArea ?? this.approximateArea,
       bloodGroup: bloodGroup ?? this.bloodGroup,
       unitsNeeded: unitsNeeded ?? this.unitsNeeded,
+      unitsFulfilled: unitsFulfilled ?? this.unitsFulfilled,
       urgency: urgency ?? this.urgency,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
@@ -235,6 +263,7 @@ class BloodRequestItem {
           (json['approximate_area'] ?? 'Hastane Bölgesi') as String,
       bloodGroup: (json['blood_group'] ?? '0+') as String,
       unitsNeeded: (json['units_needed'] as num?)?.toInt() ?? 1,
+      unitsFulfilled: (json['units_fulfilled'] as num?)?.toInt() ?? 0,
       urgency: RequestUrgency.fromApiValue(json['urgency_level'] as String?),
       latitude: (json['latitude'] as num).toDouble(),
       longitude: (json['longitude'] as num).toDouble(),

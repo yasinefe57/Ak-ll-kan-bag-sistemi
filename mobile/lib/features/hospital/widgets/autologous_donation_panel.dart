@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../auth/models/auth_models.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../models/autologous_donation_models.dart';
 import '../services/autologous_donation_service.dart';
 
-/// Hastane / Hekim Portalı içinde lazy-loaded Otolog (Kendi Kendine) Kan Bağışı paneli.
+/// Hastane / Kan Merkezi Yetkilisi ve Hekim rolüne özel
+/// Nadir Kan Grubu & Özel Vaka Otolog Kilidi paneli.
 class AutologousDonationPanel extends ConsumerStatefulWidget {
   const AutologousDonationPanel({
     super.key,
@@ -23,9 +27,15 @@ class AutologousDonationPanel extends ConsumerStatefulWidget {
 class _AutologousDonationPanelState
     extends ConsumerState<AutologousDonationPanel> {
   final _nameCtrl = TextEditingController();
-  final _protocolCtrl = TextEditingController(text: 'PRT-2026-');
-  String _bloodGroup = 'AB- (Nadir Alt Tip)';
+  final _protocolCtrl = TextEditingController();
+  String _bloodGroup = kRareAutologousBloodGroups.first;
   int _daysUntilSurgery = 14;
+  bool _physicianApprovalConfirmed = false;
+
+  bool get _canSubmit =>
+      _physicianApprovalConfirmed &&
+      _nameCtrl.text.trim().isNotEmpty &&
+      _protocolCtrl.text.trim().isNotEmpty;
 
   @override
   void dispose() {
@@ -35,9 +45,8 @@ class _AutologousDonationPanelState
   }
 
   void _createReservation() {
-    if (_nameCtrl.text.trim().isEmpty || _protocolCtrl.text.trim().isEmpty) {
-      return;
-    }
+    if (!_canSubmit) return;
+
     final created = ref
         .read(autologousDonationProvider.notifier)
         .createAutologousReservation(
@@ -48,9 +57,12 @@ class _AutologousDonationPanelState
           plannedSurgeryDate:
               DateTime.now().add(Duration(days: _daysUntilSurgery)),
           hospitalName: widget.hospitalName,
+          physicianApprovalConfirmed: _physicianApprovalConfirmed,
         );
     if (created != null) {
       _nameCtrl.clear();
+      _protocolCtrl.clear();
+      setState(() => _physicianApprovalConfirmed = false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -67,6 +79,17 @@ class _AutologousDonationPanelState
 
   @override
   Widget build(BuildContext context) {
+    final sessionRole = ref.watch(authProvider.select((s) => s.user?.role));
+    final hasSessionAccess = sessionRole == null ||
+        sessionRole == AuthRole.hospital ||
+        sessionRole == AuthRole.admin;
+    final hasRoleAccess =
+        hasSessionAccess && isAuthorizedAutologousRole(widget.actorRole);
+
+    if (!hasRoleAccess) {
+      return const SizedBox.shrink();
+    }
+
     final records = ref.watch(
       autologousDonationProvider.select((s) => s.records),
     );
@@ -82,12 +105,12 @@ class _AutologousDonationPanelState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Otolog (Kendi Kendine) Kan Bağışı & Rezervasyon Kilidi',
+              'Nadir Kan Grubu & Özel Vaka Otolog Kilidi',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 4),
             const Text(
-              'Nadir kan grupları veya planlı büyük ameliyatlar için hastanın kendi kanını yalnızca kendisine özel kilitleyin.',
+              'Rutin ameliyatlarda israfı önlemek amacıyla yalnızca nadir fenotip veya çoklu antikor bulunan hastalar için hekim onayıyla ünite kilidi oluşturulabilir.',
               style: TextStyle(fontSize: 12, color: AppTheme.slateMuted),
             ),
             const SizedBox(height: 12),
@@ -97,6 +120,7 @@ class _AutologousDonationPanelState
                   child: TextField(
                     key: const Key('autologous_patient_name_field'),
                     controller: _nameCtrl,
+                    onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'Hasta Adı (KVKK Maskelenir)',
                     ),
@@ -107,8 +131,10 @@ class _AutologousDonationPanelState
                   child: TextField(
                     key: const Key('autologous_protocol_field'),
                     controller: _protocolCtrl,
+                    onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'Protokol No',
+                      hintText: 'Örn. PRT-2026-8842',
                     ),
                   ),
                 ),
@@ -119,22 +145,68 @@ class _AutologousDonationPanelState
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    key: const Key('autologous_blood_group_dropdown'),
                     value: _bloodGroup,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Kan Grubu'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'AB- (Nadir Alt Tip)',
-                        child: Text('AB- (Nadir Alt Tip)'),
-                      ),
-                      DropdownMenuItem(
-                        value: '0- (Bombay Alt Tip)',
-                        child: Text('0- (Bombay Alt Tip)'),
-                      ),
-                      DropdownMenuItem(value: '0-', child: Text('0-')),
-                      DropdownMenuItem(value: 'A-', child: Text('A-')),
+                    items: [
+                      for (final entry
+                          in kCategorizedRareAutologousBloodGroups.entries) ...[
+                        DropdownMenuItem<String>(
+                          value: '__header_${entry.key}__',
+                          enabled: false,
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 4,
+                              horizontal: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFDECEE),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              entry.key,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.primaryRedDark,
+                              ),
+                            ),
+                          ),
+                        ),
+                        for (final group in entry.value)
+                          DropdownMenuItem<String>(
+                            value: group,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: Text(
+                                group,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
+                    selectedItemBuilder: (context) => [
+                      for (final entry
+                          in kCategorizedRareAutologousBloodGroups.entries) ...[
+                        const SizedBox.shrink(),
+                        for (final group in entry.value)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              group,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
                     ],
                     onChanged: (v) {
-                      if (v != null) setState(() => _bloodGroup = v);
+                      if (v != null && kRareAutologousBloodGroups.contains(v)) {
+                        setState(() => _bloodGroup = v);
+                      }
                     },
                   ),
                 ),
@@ -142,6 +214,7 @@ class _AutologousDonationPanelState
                 Expanded(
                   child: DropdownButtonFormField<int>(
                     value: _daysUntilSurgery,
+                    isExpanded: true,
                     decoration:
                         const InputDecoration(labelText: 'Ameliyat Süresi'),
                     items: const [
@@ -157,12 +230,46 @@ class _AutologousDonationPanelState
               ],
             ),
             const SizedBox(height: 12),
+            Material(
+              color: const Color(0xFFF8FAFC),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: AppTheme.borderLight),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: CheckboxListTile(
+                key: const Key('autologous_physician_approval_checkbox'),
+                value: _physicianApprovalConfirmed,
+                onChanged: (value) {
+                  setState(() => _physicianApprovalConfirmed = value ?? false);
+                },
+                activeColor: AppTheme.primaryRed,
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                title: const Text(
+                  'Bu vakanın nadir kan grubu veya çoklu antikor nedeniyle dışarıdan temin edilemediğini ve hekim onayı bulunduğunu beyan ederim.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.darkNavy,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             FilledButton.icon(
               key: const Key('autologous_create_btn'),
-              onPressed: _createReservation,
+              onPressed: _canSubmit ? _createReservation : null,
               style: FilledButton.styleFrom(
                 backgroundColor: AppTheme.primaryRed,
-                minimumSize: const Size(48, 46),
+                minimumSize: const Size(
+                  AppSpacing.minTouchTarget,
+                  AppSpacing.minTouchTarget,
+                ),
               ),
               icon: const Icon(Icons.lock_outline),
               label: const Text('Otolog Ünite Barkodu & Kilit Oluştur'),
@@ -237,6 +344,41 @@ class _AutologousDonationPanelState
                     Text(
                       'Kan Grubu: ${rec.bloodGroup} • Ameliyat: ${_formatDate(rec.plannedSurgeryDate)} • Kalan Saklama Ömrü: ${rec.remainingStorageDays()} gün',
                       style: const TextStyle(fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      key: Key('autologous_hemovigilance_note_${rec.id}'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF5F5),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFFECACA)),
+                      ),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 14,
+                            color: AppTheme.primaryRedDark,
+                          ),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Sadece ilgili hasta için geçerlidir; kullanılmaması halinde genel hasta havuzuna aktarılamaz (imha protokolü uygulanır).',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.primaryRedDark,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),

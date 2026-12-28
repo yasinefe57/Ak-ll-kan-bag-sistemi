@@ -1,20 +1,24 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/constants/tr_provinces.dart';
 import '../models/center_queue_models.dart';
 
 class CenterQueueState {
   const CenterQueueState({
     required this.centers,
+    this.selectedProvince = 'Ankara',
     this.activeTicket,
     this.lastNotification,
   });
 
   final List<BloodCenterQueueStatus> centers;
+  final String selectedProvince;
   final OnlineQueueTicket? activeTicket;
   final String? lastNotification;
 
   CenterQueueState copyWith({
     List<BloodCenterQueueStatus>? centers,
+    String? selectedProvince,
     OnlineQueueTicket? activeTicket,
     bool clearTicket = false,
     String? lastNotification,
@@ -22,6 +26,7 @@ class CenterQueueState {
   }) {
     return CenterQueueState(
       centers: centers ?? this.centers,
+      selectedProvince: selectedProvince ?? this.selectedProvince,
       activeTicket: clearTicket ? null : (activeTicket ?? this.activeTicket),
       lastNotification: clearNotification
           ? null
@@ -34,13 +39,67 @@ class CenterQueueNotifier extends StateNotifier<CenterQueueState> {
   CenterQueueNotifier()
       : super(
           CenterQueueState(
-            centers: _initialCenters(),
+            centers: centersForProvince('Ankara'),
+            selectedProvince: 'Ankara',
           ),
         );
 
   int _seq = 41;
 
-  static List<BloodCenterQueueStatus> _initialCenters() => const [
+  /// Seçili il için en az 1 (büyükşehirlerde 2-3) deterministik kan merkezi üretir.
+  /// 81 ilin tamamı desteklenir; hiçbir ilde boş liste dönmez.
+  static List<BloodCenterQueueStatus> centersForProvince(String provinceName) {
+    if (provinceName == 'Ankara') {
+      return _initialAnkaraCenters();
+    }
+    final meta = getProvinceMeta(provinceName);
+    final plate = meta.plateCode.toString().padLeft(2, '0');
+    final slug = normalizeTurkishSearch(provinceName).replaceAll(' ', '_');
+    final people1 = 2 + (meta.plateCode % 6);
+    final people2 = 4 + ((meta.plateCode * 3) % 8);
+    final wait1 = people1 * 3;
+    final wait2 = people2 * 3;
+
+    return [
+      BloodCenterQueueStatus(
+        centerId: 'km_${slug}_kizilay',
+        centerName: 'Kızılay $provinceName Kan Bağışı Merkezi',
+        district: 'Merkez / $provinceName',
+        distanceKm: double.parse((1.4 + (meta.plateCode % 4) * 0.7).toStringAsFixed(1)),
+        isOpen: true,
+        crowdLevel: _crowdForPeople(people1),
+        peopleAhead: people1,
+        estimatedWaitMinutes: wait1,
+        address: 'Cumhuriyet Meydanı No: ${10 + meta.plateCode}, Merkez / $provinceName',
+        phone: '${meta.phoneAreaCode} 212 $plate 68',
+      ),
+      BloodCenterQueueStatus(
+        centerId: 'km_${slug}_hastane',
+        centerName: '$provinceName Şehir / Devlet Hastanesi Kan Merkezi',
+        district: '${meta.region} / $provinceName',
+        distanceKm: double.parse((4.2 + (meta.plateCode % 5) * 0.9).toStringAsFixed(1)),
+        isOpen: true,
+        crowdLevel: _crowdForPeople(people2),
+        peopleAhead: people2,
+        estimatedWaitMinutes: wait2,
+        address: 'Hastane Bulvarı Sağlık Kampüsü No: ${meta.plateCode}, $provinceName',
+        phone: '${meta.phoneAreaCode} 224 $plate 00',
+      ),
+    ];
+  }
+
+  /// Seçili ili günceller ve o ile ait kan merkezlerini yükler.
+  void selectProvince(String provinceName) {
+    final target = TR_PROVINCES.contains(provinceName) ? provinceName : 'Ankara';
+    if (target == state.selectedProvince && state.centers.isNotEmpty) return;
+    state = state.copyWith(
+      selectedProvince: target,
+      centers: centersForProvince(target),
+      clearNotification: true,
+    );
+  }
+
+  static List<BloodCenterQueueStatus> _initialAnkaraCenters() => const [
         BloodCenterQueueStatus(
           centerId: 'km_ank_kizilay',
           centerName: 'Kızılay Çankaya Kan Alma Merkezi',
@@ -50,6 +109,8 @@ class CenterQueueNotifier extends StateNotifier<CenterQueueState> {
           crowdLevel: CenterCrowdLevel.low,
           peopleAhead: 2,
           estimatedWaitMinutes: 6,
+          address: 'Atatürk Bulvarı No: 124, Kızılay, Çankaya / Ankara',
+          phone: '0312 430 18 68',
         ),
         BloodCenterQueueStatus(
           centerId: 'km_ank_bilkent',
@@ -60,6 +121,8 @@ class CenterQueueNotifier extends StateNotifier<CenterQueueState> {
           crowdLevel: CenterCrowdLevel.medium,
           peopleAhead: 5,
           estimatedWaitMinutes: 14,
+          address: 'Üniversiteler Mah. 1604. Cad. No: 9, Bilkent / Ankara',
+          phone: '0312 552 60 00',
         ),
         BloodCenterQueueStatus(
           centerId: 'km_ank_etlik',
@@ -70,6 +133,8 @@ class CenterQueueNotifier extends StateNotifier<CenterQueueState> {
           crowdLevel: CenterCrowdLevel.high,
           peopleAhead: 11,
           estimatedWaitMinutes: 28,
+          address: 'Varlık Mah. Halil Sezai Erkut Cad. No: 5, Yenimahalle / Ankara',
+          phone: '0312 797 00 00',
         ),
       ];
 

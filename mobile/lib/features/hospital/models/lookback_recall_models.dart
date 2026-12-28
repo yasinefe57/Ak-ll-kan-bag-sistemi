@@ -76,6 +76,55 @@ class LookbackComponentRecord {
   }
 }
 
+/// Donör bağış engelleme (Deferral) türü.
+enum DonorDeferralType {
+  temporary('Geçici Red (Süreli Karantina)'),
+  permanent('Kalıcı Red (Süresiz Bağış Engeli)');
+
+  const DonorDeferralType(this.label);
+  final String label;
+}
+
+/// Donör bazlı karantina ve bağış engeli kaydı.
+class DonorDeferralRecord {
+  const DonorDeferralRecord({
+    required this.caseId,
+    required this.donorMaskedCode,
+    required this.donorMaskedName,
+    required this.type,
+    required this.reason,
+    required this.deferredAt,
+    required this.deferredByMasked,
+    this.deferredUntil,
+  });
+
+  final String caseId;
+  final String donorMaskedCode;
+  final String donorMaskedName;
+  final DonorDeferralType type;
+  final String reason;
+  final DateTime deferredAt;
+  final String deferredByMasked;
+  final DateTime? deferredUntil;
+
+  bool get isPermanent => type == DonorDeferralType.permanent;
+
+  String get formattedUntil {
+    final dt = deferredUntil;
+    if (dt == null) return 'Süresiz';
+    final d = dt.day.toString().padLeft(2, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    return '$d.$m.${dt.year}';
+  }
+
+  String get donorPortalWarningMessage {
+    if (isPermanent) {
+      return 'Ulusal Hemovijilans / Lookback değerlendirmesi kapsamında hesabınıza süresiz bağış engeli (Kalıcı Red) uygulanmıştır. Gerekçe: $reason. Geçmiş bağışlarınızı görüntüleyebilirsiniz ancak yeni randevu ve acil talebe bağış işlemleri kilitlenmiştir.';
+    }
+    return 'Ulusal Hemovijilans / Lookback değerlendirmesi kapsamında $formattedUntil tarihine kadar geçici bağış karantinası (Geçici Red) uygulanmıştır. Gerekçe: $reason. Bu süre boyunca yeni randevu ve acil talebe bağış işlemleri kilitlenmiştir.';
+  }
+}
+
 /// Donör bazlı Lookback / Acil Geri Çağırma (Recall) vakası.
 class LookbackDonorCase {
   const LookbackDonorCase({
@@ -89,6 +138,7 @@ class LookbackDonorCase {
     this.recallInitiated = false,
     this.recallTimestamp,
     this.initiatedByMasked,
+    this.donorDeferral,
   });
 
   final String caseId;
@@ -101,6 +151,9 @@ class LookbackDonorCase {
   final bool recallInitiated;
   final DateTime? recallTimestamp;
   final String? initiatedByMasked;
+  final DonorDeferralRecord? donorDeferral;
+
+  bool get isDonorDeferred => donorDeferral != null;
 
   int get inStockCount =>
       components.where((c) => c.status == ComponentTraceStatus.inStock).length;
@@ -124,6 +177,7 @@ class LookbackDonorCase {
     bool? recallInitiated,
     DateTime? recallTimestamp,
     String? initiatedByMasked,
+    DonorDeferralRecord? donorDeferral,
   }) {
     return LookbackDonorCase(
       caseId: caseId,
@@ -136,6 +190,7 @@ class LookbackDonorCase {
       recallInitiated: recallInitiated ?? this.recallInitiated,
       recallTimestamp: recallTimestamp ?? this.recallTimestamp,
       initiatedByMasked: initiatedByMasked ?? this.initiatedByMasked,
+      donorDeferral: donorDeferral ?? this.donorDeferral,
     );
   }
 }
@@ -151,4 +206,15 @@ class LookbackRecallResult {
   final String caseId;
   final int quarantinedCount;
   final int recipientAlertsSent;
+}
+
+/// Donör askıya alma / bağış engelleme sonucu.
+class DonorDeferralActionResult {
+  const DonorDeferralActionResult({
+    required this.record,
+    required this.quarantinedUnitsCount,
+  });
+
+  final DonorDeferralRecord record;
+  final int quarantinedUnitsCount;
 }

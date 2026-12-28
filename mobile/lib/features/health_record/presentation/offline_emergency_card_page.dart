@@ -80,9 +80,9 @@ class OfflineEmergencyCardPage extends StatelessWidget {
                   borderRadius: BorderRadius.circular(24),
                   boxShadow: const [
                     BoxShadow(
-                      color: Color(0x44000000),
-                      blurRadius: 28,
-                      offset: Offset(0, 12),
+                      color: Color(0x33000000),
+                      blurRadius: 12,
+                      offset: Offset(0, 6),
                     ),
                   ],
                 ),

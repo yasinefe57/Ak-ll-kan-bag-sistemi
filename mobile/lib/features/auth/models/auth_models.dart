@@ -15,8 +15,12 @@ enum AuthRole {
   bool get isInstitutional => isHospital || isMinistry;
 
   static AuthRole fromApi(String? value) {
+    final normalized = value?.trim().toLowerCase();
+    if (normalized == 'ministry') {
+      return AuthRole.admin;
+    }
     for (final role in AuthRole.values) {
-      if (role.apiValue == value?.toLowerCase()) {
+      if (role.apiValue == normalized) {
         return role;
       }
     }

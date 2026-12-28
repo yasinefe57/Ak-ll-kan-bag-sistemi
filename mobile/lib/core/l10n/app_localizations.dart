@@ -52,6 +52,22 @@ class AppLocalizations {
       AppLanguage.tr: 'Talepler',
       AppLanguage.en: 'Requests',
     },
+    'nav_appointments': {
+      AppLanguage.tr: 'Randevularım',
+      AppLanguage.en: 'My Appointments',
+    },
+    'nav_appointments_short': {
+      AppLanguage.tr: 'Randevular',
+      AppLanguage.en: 'Bookings',
+    },
+    'nav_hospital_stock': {
+      AppLanguage.tr: 'Hastane Stok & Tedarik Yönetimi',
+      AppLanguage.en: 'Hospital Stock & Supply',
+    },
+    'nav_hospital_stock_short': {
+      AppLanguage.tr: 'Stok',
+      AppLanguage.en: 'Stock',
+    },
     'nav_history': {
       AppLanguage.tr: 'Bağış Geçmişim',
       AppLanguage.en: 'Donation History',
@@ -69,12 +85,12 @@ class AppLocalizations {
       AppLanguage.en: 'Alerts',
     },
     'nav_stock': {
-      AppLanguage.tr: 'Kan Stoku & Rehber',
-      AppLanguage.en: 'Blood Stock & Guide',
+      AppLanguage.tr: 'Bağış Rehberi & İhtiyaç',
+      AppLanguage.en: 'Donation Guide & Needs',
     },
     'nav_stock_short': {
-      AppLanguage.tr: 'Stok',
-      AppLanguage.en: 'Stock',
+      AppLanguage.tr: 'Rehber',
+      AppLanguage.en: 'Guide',
     },
     'nav_health': {
       AppLanguage.tr: 'Sağlık Dosyam',
@@ -115,6 +131,14 @@ class AppLocalizations {
     'nav_ministry_short': {
       AppLanguage.tr: 'Komuta',
       AppLanguage.en: 'Command',
+    },
+    'nav_ministry_stock': {
+      AppLanguage.tr: 'Ulusal Stok & AI Tahmin',
+      AppLanguage.en: 'National Stock & AI Forecast',
+    },
+    'nav_ministry_stock_short': {
+      AppLanguage.tr: 'Stok & AI',
+      AppLanguage.en: 'Stock AI',
     },
     'search_center_hint': {
       AppLanguage.tr: 'En yakın kan merkezini ara...',

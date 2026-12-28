@@ -43,15 +43,28 @@ class _SkeletonBoxState extends State<SkeletonBox>
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _opacity,
-      child: Container(
-        width: widget.width,
-        height: widget.height,
-        decoration: BoxDecoration(
-          color: const Color(0xFFCBD5E1),
-          borderRadius: BorderRadius.circular(widget.borderRadius),
-        ),
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final box = Container(
+      width: widget.width,
+      height: widget.height,
+      decoration: BoxDecoration(
+        color: const Color(0xFFCBD5E1),
+        borderRadius: BorderRadius.circular(widget.borderRadius),
+      ),
+    );
+    if (reduceMotion) {
+      if (_controller.isAnimating) {
+        _controller.stop();
+      }
+      return Opacity(opacity: 0.55, child: box);
+    }
+    if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _opacity,
+        child: box,
       ),
     );
   }
@@ -103,6 +116,8 @@ class RequestListSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.all(AppSpacing.md),
       itemCount: itemCount,
       separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm + 4),

@@ -13,10 +13,19 @@ class StockForecastSection extends StatefulWidget {
     super.key,
     required this.stocks,
     this.initialBloodGroup = '0-',
+    this.actorRole = 'ministry',
   });
 
   final List<BloodStockItem> stocks;
   final String initialBloodGroup;
+
+  /// RBAC koruması: yalnızca MINISTRY (`ministry` / `admin`) rolüne görünür.
+  final String actorRole;
+
+  bool get isMinistryAuthorized {
+    final normalized = actorRole.trim().toLowerCase();
+    return normalized == 'ministry' || normalized == 'admin';
+  }
 
   @override
   State<StockForecastSection> createState() => _StockForecastSectionState();
@@ -36,6 +45,10 @@ class _StockForecastSectionState extends State<StockForecastSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.isMinistryAuthorized) {
+      return const SizedBox.shrink();
+    }
+
     final forecasts = StockForecastService.forecastAll(
       widget.stocks,
       horizonDays: _horizonDays,
@@ -55,6 +68,7 @@ class _StockForecastSectionState extends State<StockForecastSection> {
             : AppTheme.successGreen;
 
     return Card(
+      key: const Key('ministry_ai_stock_forecast_section'),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -381,10 +395,12 @@ class StockForecastLineChart extends StatelessWidget {
     return Semantics(
       label:
           '${forecast.bloodGroup} kan grubu ${forecast.horizonDays} günlük stok tahmin grafiği',
-      child: CustomPaint(
-        painter: _StockForecastChartPainter(
-          forecast: forecast,
-          lineColor: lineColor,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _StockForecastChartPainter(
+            forecast: forecast,
+            lineColor: lineColor,
+          ),
         ),
       ),
     );

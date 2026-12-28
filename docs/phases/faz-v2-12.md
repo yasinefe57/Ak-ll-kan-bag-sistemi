@@ -1,6 +1,6 @@
-# Faz V2-12: Geriye Dönük İzleme (Lookback / Recall) ve Siber Güvenlik (SIEM / Zero-Trust) *(Final Faz)*
+# Faz V2-12: Geriye Dönük İzleme (Lookback / Recall) ve Siber Güvenlik (SIEM / Zero-Trust)
 
-**Amaç:** Mevcut bordo-beyaz kurumsal tasarım dilini (`#C8102E`, `#4A0B16`, `#221419`, `#F5F3F7`), çalışan tüm v2.0 ekranlarını ve Web + Android APK uyumluluğunu **kesinlikle bozmadan**; ulusal hemovijilans ve siber güvenlik standartlarını tamamlayan final katmanını (**Geriye Dönük İzleme & Acil Geri Çağırma — Lookback/Recall** ve **SIEM / Zero-Trust Siber Güvenlik Merkezi**) eklemek.
+**Amaç:** Mevcut bordo-beyaz kurumsal tasarım dilini (`#C8102E`, `#4A0B16`, `#221419`, `#F5F3F7`), çalışan tüm v2.0 ekranlarını ve Web + Android APK uyumluluğunu **kesinlikle bozmadan**; ulusal hemovijilans ve siber güvenlik standartlarını tamamlayan güvenlik katmanını (**Geriye Dönük İzleme & Acil Geri Çağırma — Lookback/Recall** ve **SIEM / Zero-Trust Siber Güvenlik Merkezi**) eklemek.
 
 > **Zorunlu Standartlar:** Tüm yeni bileşenlerde **lazy loading** (sekme/alt görünüm bazlı tembel yükleme), Riverpod `select` ile gereksiz render önleme, **RBAC** (`hospital` ve `ministry` rollerine özel erişim; `donor` ve `patient` ekranlarına müdahalesiz izolasyon), **KVKK** veri minimizasyonu ve tam anonimleştirme (maskeli donör/hasta kodları, ham PII sızıntısı olmaması) ve hem mobil (`360x640`, `390x844`) hem web (`1280x800+`) için taşmasız responsive yerleşim zorunludur.
 

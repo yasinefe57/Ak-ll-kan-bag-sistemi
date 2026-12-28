@@ -1,12 +1,14 @@
 import '../models/blood_bank_models.dart';
 
-/// Bölgesel tüketim yoğunluğu katsayısı.
+/// Türkiye'nin tam 7 coğrafi bölgesi için bölgesel tüketim yoğunluğu katsayısı.
 enum StockForecastRegion {
-  marmara('Marmara / İstanbul', 1.18),
-  centralAnatolia('İç Anadolu / Ankara', 1.05),
-  aegean('Ege / İzmir', 1.02),
+  marmara('Marmara', 1.18),
+  aegean('Ege', 1.04),
   mediterranean('Akdeniz', 1.10),
-  eastern('Doğu & Güneydoğu', 0.96);
+  centralAnatolia('İç Anadolu', 1.06),
+  blackSea('Karadeniz', 0.99),
+  easternAnatolia('Doğu Anadolu', 0.95),
+  southeasternAnatolia('Güneydoğu Anadolu', 1.08);
 
   const StockForecastRegion(this.label, this.consumptionFactor);
   final String label;

@@ -4,7 +4,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
-from app.core.security import account_lockout, auth_rate_limiter, request_rate_limiter
+from app.core.security import (
+    AccountLockoutTracker,
+    account_lockout,
+    auth_rate_limiter,
+    mask_sensitive_text,
+    read_rate_limiter,
+    request_rate_limiter,
+    sensitive_action_rate_limiter,
+)
 from app.main import app
 
 client = TestClient(app)
@@ -14,6 +22,8 @@ client = TestClient(app)
 def _reset_limits() -> None:
     auth_rate_limiter.reset()
     request_rate_limiter.reset()
+    read_rate_limiter.reset()
+    sensitive_action_rate_limiter.reset()
     account_lockout.reset()
 
 
@@ -114,3 +124,60 @@ def test_production_config_rejects_weak_jwt_secret() -> None:
         JWT_SECRET_KEY="A_Very_Strong_Random_Secret_Key_With_More_Than_32_Chars!",
     )
     prod_ok.validate_production_security()
+
+
+def test_xss_input_rejected_on_register_and_blood_request() -> None:
+    xss_register = client.post(
+        "/auth/register",
+        json={
+            "email": "xss.test@kanbagisi.org",
+            "password": "Password123!",
+            "full_name": "<script>alert(1)</script>",
+            "role": "donor",
+        },
+    )
+    assert xss_register.status_code == 422
+
+    hospital_token = _login("hospital@kanbagisi.org", "Hospital1234!")
+    xss_request = client.post(
+        "/requests",
+        headers={"Authorization": f"Bearer {hospital_token}"},
+        json={
+            "blood_type": "0-",
+            "urgency": "critical",
+            "units_needed": 1,
+            "hospital_name": "<img src=x onerror=alert(1)>",
+            "latitude": 41.01,
+            "longitude": 28.97,
+        },
+    )
+    assert xss_request.status_code == 422
+
+
+def test_lockout_tracker_bounds_memory_and_masks_sensitive_text() -> None:
+    tracker = AccountLockoutTracker(max_failures=3, lockout_seconds=60, max_keys=5)
+    for idx in range(12):
+        tracker.record_failure(f"flood{idx}@example.com")
+    assert len(tracker._failures) <= 5
+
+    masked = mask_sensitive_text("Hasta TCKN 12345678901 tel 0532 123 45 67")
+    assert "12345678901" not in masked
+    assert "0532 123 45 67" not in masked
+    assert "12*******01" in masked
+
+
+def test_additional_security_headers_and_read_rate_limit() -> None:
+    resp = client.get("/health")
+    assert resp.headers.get("Cross-Origin-Opener-Policy") == "same-origin"
+    assert resp.headers.get("X-Permitted-Cross-Domain-Policies") == "none"
+
+    token = _login("donor@kanbagisi.org", "Donor1234!")
+    headers = {"Authorization": f"Bearer {token}"}
+    read_rate_limiter.max_requests = 2
+    try:
+        assert client.get("/auth/me", headers=headers).status_code == 200
+        assert client.get("/auth/me", headers=headers).status_code == 200
+        assert client.get("/auth/me", headers=headers).status_code == 429
+    finally:
+        read_rate_limiter.max_requests = 60
+        read_rate_limiter.reset()

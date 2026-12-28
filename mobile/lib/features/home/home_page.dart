@@ -5,18 +5,32 @@ import 'package:latlong2/latlong.dart';
 import '../../core/connectivity/lite_mode_provider.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/security/app_security_config.dart';
+import '../../core/security/input_sanitizer.dart';
 import '../../core/theme/accessibility_provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/deferred_module_loader.dart';
 import '../auth/models/auth_models.dart';
 import '../auth/providers/auth_provider.dart';
-import '../blood_bank/presentation/blood_stock_and_guide_page.dart';
-import '../campaigns/presentation/campaigns_page.dart';
-import '../donor/presentation/donor_dashboard_page.dart';
+import '../blood_bank/presentation/donor_appointments_page.dart'
+    deferred as donor_appointments_lib;
+import '../blood_bank/presentation/donor_guide_page.dart'
+    deferred as donor_guide_lib;
+import '../campaigns/presentation/campaigns_page.dart'
+    deferred as campaigns_lib;
+import '../donor/presentation/donor_dashboard_page.dart'
+    deferred as donor_dashboard_lib;
 import '../donor/providers/donor_provider.dart';
-import '../health_record/presentation/health_record_page.dart';
-import '../hospital/presentation/hospital_portal_page.dart';
-import '../map/presentation/live_map_page.dart';
-import '../ministry/presentation/ministry_command_page.dart';
+import '../health_record/presentation/health_record_page.dart'
+    deferred as health_record_lib;
+import '../hospital/presentation/hospital_portal_page.dart'
+    deferred as hospital_portal_lib;
+import '../hospital/presentation/hospital_stock_supply_page.dart'
+    deferred as hospital_stock_lib;
+import '../map/presentation/live_map_page.dart' deferred as live_map_lib;
+import '../ministry/presentation/ministry_command_page.dart'
+    deferred as ministry_command_lib;
+import '../ministry/presentation/ministry_stock_analytics_page.dart'
+    deferred as ministry_stock_lib;
 import '../ministry/widgets/crisis_mode_banner.dart';
 import '../notifications/presentation/notification_center_page.dart';
 import '../notifications/providers/notification_provider.dart';
@@ -61,6 +75,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     LatLng? presetLocation,
     String? presetHospitalName,
     String? presetArea,
+    String? presetBloodGroup,
   }) {
     final notifier = ref.read(emergencyRequestWizardProvider.notifier);
     if (presetLocation != null ||
@@ -73,6 +88,9 @@ class _HomePageState extends ConsumerState<HomePage> {
       );
     } else {
       notifier.reset();
+    }
+    if (presetBloodGroup != null && presetBloodGroup.isNotEmpty) {
+      notifier.selectBloodGroup(presetBloodGroup);
     }
 
     Navigator.of(context).push<bool>(
@@ -91,7 +109,11 @@ class _HomePageState extends ConsumerState<HomePage> {
           title: l10n.t('nav_hospital_portal'),
           shortLabel: l10n.t('nav_hospital_short'),
           icon: Icons.local_hospital_outlined,
-          builder: () => const HospitalPortalPage(),
+          builder: () => DeferredModuleLoader(
+            moduleKey: 'hospital_portal',
+            loadLibrary: hospital_portal_lib.loadLibrary,
+            builder: (_) => hospital_portal_lib.HospitalPortalPage(),
+          ),
         ),
         _NavItem(
           title: l10n.t('nav_requests'),
@@ -99,23 +121,32 @@ class _HomePageState extends ConsumerState<HomePage> {
           icon: Icons.emergency_outlined,
           builder: () => ActiveRequestsPage(
             onCreateNewRequest: () => _openEmergencyWizard(),
+            onNavigateToActiveAppointment: () => _go(2),
           ),
         ),
         _NavItem(
-          title: l10n.t('nav_stock'),
-          shortLabel: l10n.t('nav_stock_short'),
-          icon: Icons.bar_chart_rounded,
-          builder: () => BloodStockAndGuidePage(
-            onShowCenters: () => _go(3),
-            onStartEmergencyRequest: () => _openEmergencyWizard(),
+          title: l10n.t('nav_hospital_stock'),
+          shortLabel: l10n.t('nav_hospital_stock_short'),
+          icon: Icons.inventory_2_outlined,
+          builder: () => DeferredModuleLoader(
+            moduleKey: 'hospital_stock_supply',
+            loadLibrary: hospital_stock_lib.loadLibrary,
+            builder: (_) => hospital_stock_lib.HospitalStockSupplyPage(
+              onCreateEmergencyRequest: ({bloodGroup}) =>
+                  _openEmergencyWizard(presetBloodGroup: bloodGroup),
+            ),
           ),
         ),
         _NavItem(
           title: l10n.t('nav_centers'),
           shortLabel: l10n.t('nav_centers_short'),
           icon: Icons.place_outlined,
-          builder: () => LiveMapPage(
-            onStartEmergencyRequest: _openEmergencyWizard,
+          builder: () => DeferredModuleLoader(
+            moduleKey: 'live_map',
+            loadLibrary: live_map_lib.loadLibrary,
+            builder: (_) => live_map_lib.LiveMapPage(
+              onStartEmergencyRequest: _openEmergencyWizard,
+            ),
           ),
         ),
         _NavItem(
@@ -146,23 +177,38 @@ class _HomePageState extends ConsumerState<HomePage> {
           title: l10n.t('nav_ministry_command'),
           shortLabel: l10n.t('nav_ministry_short'),
           icon: Icons.hub_outlined,
-          builder: () => const MinistryCommandPage(),
+          builder: () => DeferredModuleLoader(
+            moduleKey: 'ministry_command',
+            loadLibrary: ministry_command_lib.loadLibrary,
+            builder: (_) => ministry_command_lib.MinistryCommandPage(
+              onOpenStockAnalytics: () => _go(1),
+            ),
+          ),
         ),
         _NavItem(
-          title: l10n.t('nav_stock'),
-          shortLabel: l10n.t('nav_stock_short'),
-          icon: Icons.bar_chart_rounded,
-          builder: () => BloodStockAndGuidePage(
-            onShowCenters: () => _go(2),
-            onStartEmergencyRequest: () => _openEmergencyWizard(),
+          title: l10n.t('nav_ministry_stock'),
+          shortLabel: l10n.t('nav_ministry_stock_short'),
+          icon: Icons.analytics_outlined,
+          builder: () => DeferredModuleLoader(
+            moduleKey: 'ministry_stock_analytics',
+            loadLibrary: ministry_stock_lib.loadLibrary,
+            builder: (_) => ministry_stock_lib.MinistryStockAnalyticsPage(
+              onShowCenters: () => _go(2),
+              onShowEmergencyRequests: () => _go(3),
+              onOpenCommandCenter: () => _go(0),
+            ),
           ),
         ),
         _NavItem(
           title: l10n.t('nav_centers'),
           shortLabel: l10n.t('nav_centers_short'),
           icon: Icons.place_outlined,
-          builder: () => LiveMapPage(
-            onStartEmergencyRequest: _openEmergencyWizard,
+          builder: () => DeferredModuleLoader(
+            moduleKey: 'live_map',
+            loadLibrary: live_map_lib.loadLibrary,
+            builder: (_) => live_map_lib.LiveMapPage(
+              onStartEmergencyRequest: _openEmergencyWizard,
+            ),
           ),
         ),
         _NavItem(
@@ -171,6 +217,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           icon: Icons.emergency_outlined,
           builder: () => ActiveRequestsPage(
             onCreateNewRequest: () => _openEmergencyWizard(),
+            onNavigateToActiveAppointment: () => _go(1),
           ),
         ),
         _NavItem(
@@ -204,10 +251,10 @@ class _HomePageState extends ConsumerState<HomePage> {
         builder: () => DashboardView(
           query: _query,
           onShowCenters: () => _go(1),
-          onShowHistory: () => _go(3),
-          onShowBloodStock: () => _go(5),
-          onShowHealthRecord: () => _go(6),
-          onShowCampaigns: () => _go(7),
+          onShowHistory: () => _go(4),
+          onShowBloodStock: () => _go(6),
+          onShowHealthRecord: () => _go(7),
+          onShowCampaigns: () => _go(8),
           onStartRequest: _openEmergencyWizard,
         ),
       ),
@@ -215,8 +262,12 @@ class _HomePageState extends ConsumerState<HomePage> {
         title: l10n.t('nav_centers'),
         shortLabel: l10n.t('nav_centers_short'),
         icon: Icons.place_outlined,
-        builder: () => LiveMapPage(
-          onStartEmergencyRequest: _openEmergencyWizard,
+        builder: () => DeferredModuleLoader(
+          moduleKey: 'live_map',
+          loadLibrary: live_map_lib.loadLibrary,
+          builder: (_) => live_map_lib.LiveMapPage(
+            onStartEmergencyRequest: _openEmergencyWizard,
+          ),
         ),
       ),
       _NavItem(
@@ -225,13 +276,32 @@ class _HomePageState extends ConsumerState<HomePage> {
         icon: Icons.emergency_outlined,
         builder: () => ActiveRequestsPage(
           onCreateNewRequest: () => _openEmergencyWizard(),
+          onNavigateToActiveAppointment: () => _go(3),
+        ),
+      ),
+      _NavItem(
+        title: l10n.t('nav_appointments'),
+        shortLabel: l10n.t('nav_appointments_short'),
+        icon: Icons.calendar_month_outlined,
+        builder: () => DeferredModuleLoader(
+          moduleKey: 'donor_appointments',
+          loadLibrary: donor_appointments_lib.loadLibrary,
+          builder: (_) => donor_appointments_lib.DonorAppointmentsPage(
+            onFindCenters: () => _go(1),
+          ),
         ),
       ),
       _NavItem(
         title: l10n.t('nav_history'),
         shortLabel: l10n.t('nav_history_short'),
         icon: Icons.assignment_outlined,
-        builder: () => DonorDashboardPage(onExploreMap: () => _go(1)),
+        builder: () => DeferredModuleLoader(
+          moduleKey: 'donor_dashboard',
+          loadLibrary: donor_dashboard_lib.loadLibrary,
+          builder: (_) => donor_dashboard_lib.DonorDashboardPage(
+            onExploreMap: () => _go(1),
+          ),
+        ),
       ),
       _NavItem(
         title: l10n.t('nav_notifications'),
@@ -243,23 +313,36 @@ class _HomePageState extends ConsumerState<HomePage> {
       _NavItem(
         title: l10n.t('nav_stock'),
         shortLabel: l10n.t('nav_stock_short'),
-        icon: Icons.bar_chart_rounded,
-        builder: () => BloodStockAndGuidePage(
-          onShowCenters: () => _go(1),
-          onStartEmergencyRequest: () => _openEmergencyWizard(),
+        icon: Icons.menu_book_outlined,
+        builder: () => DeferredModuleLoader(
+          moduleKey: 'donor_guide',
+          loadLibrary: donor_guide_lib.loadLibrary,
+          builder: (_) => donor_guide_lib.DonorGuidePage(
+            onShowCenters: () => _go(1),
+            onShowEmergencyRequests: () => _go(2),
+            onStartEmergencyRequest: () => _openEmergencyWizard(),
+          ),
         ),
       ),
       _NavItem(
         title: l10n.t('nav_health'),
         shortLabel: l10n.t('nav_health_short'),
         icon: Icons.health_and_safety_outlined,
-        builder: () => const HealthRecordPage(),
+        builder: () => DeferredModuleLoader(
+          moduleKey: 'health_record',
+          loadLibrary: health_record_lib.loadLibrary,
+          builder: (_) => health_record_lib.HealthRecordPage(),
+        ),
       ),
       _NavItem(
         title: l10n.t('nav_campaigns'),
         shortLabel: l10n.t('nav_campaigns'),
         icon: Icons.groups_rounded,
-        builder: () => const CampaignsPage(),
+        builder: () => DeferredModuleLoader(
+          moduleKey: 'campaigns',
+          loadLibrary: campaigns_lib.loadLibrary,
+          builder: (_) => campaigns_lib.CampaignsPage(),
+        ),
       ),
       _NavItem(
         title: l10n.t('nav_profile'),
@@ -278,9 +361,7 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final pending = ref.watch(
-      notificationCenterProvider.select((s) => s.pendingCount),
-    );
+    final pending = ref.watch(activeRoleUnreadNotificationCountProvider);
     final authUser = ref.watch(authProvider.select((s) => s.user));
     final donorName = ref.watch(
       donorDashboardProvider.select((s) => s.profile?.donorName),
@@ -307,6 +388,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           );
 
     final showFab = !liteEnabled &&
+        role.isHospital &&
         (activeItem.icon == Icons.place_outlined ||
             activeItem.icon == Icons.emergency_outlined);
 
@@ -362,7 +444,7 @@ class _HomePageState extends ConsumerState<HomePage> {
               label: Text(l10n.t('emergency_request_fab')),
             )
           : null,
-      bottomNavigationBar: wide
+      bottomNavigationBar: (wide || liteEnabled)
           ? null
           : NavigationBar(
               selectedIndex: safeIndex > 4 ? 0 : safeIndex,
@@ -411,7 +493,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                       constraints: const BoxConstraints(maxWidth: 440),
                       child: TextFormField(
                         initialValue: _query,
-                        onChanged: (v) => setState(() => _query = v),
+                        onChanged: (v) => setState(
+                          () => _query = InputSanitizer.sanitizeSearchQuery(v),
+                        ),
                         decoration: InputDecoration(
                           isDense: true,
                           prefixIcon: const Icon(Icons.search),
@@ -435,7 +519,12 @@ class _HomePageState extends ConsumerState<HomePage> {
           InkWell(
             key: const Key('header_lite_mode_toggle'),
             borderRadius: BorderRadius.circular(999),
-            onTap: () => ref.read(liteModeProvider.notifier).toggle(),
+            onTap: () {
+              if (liteEnabled) {
+                syncOfflineQueueWithToast(context, ref);
+              }
+              ref.read(liteModeProvider.notifier).toggle();
+            },
             child: Container(
               constraints: const BoxConstraints(minHeight: 36),
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),

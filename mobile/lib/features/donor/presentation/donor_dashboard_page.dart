@@ -11,12 +11,13 @@ import '../../eligibility/widgets/eligibility_assistant_sheet.dart';
 import '../../eligibility/widgets/pre_donation_screening_sheet.dart';
 import '../../hemovigilance/presentation/blood_journey_sheet.dart';
 import '../../hemovigilance/widgets/post_donation_safety_card.dart';
+import '../../hospital/services/lookback_recall_service.dart';
+import '../../ministry/providers/system_health_provider.dart';
 import '../providers/donor_provider.dart';
 import '../widgets/badge_showcase_grid.dart';
 import '../widgets/cooldown_countdown_card.dart';
 import '../widgets/digital_donor_form_sheet.dart';
 import '../widgets/donation_history_list.dart';
-import '../widgets/donor_autologous_card.dart';
 import '../widgets/donor_vital_trend_card.dart';
 import '../widgets/exchange_code_redeem_sheet.dart';
 import '../widgets/loyalty_rewards_panel.dart';
@@ -74,6 +75,14 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
     final activeAppointments = ref.watch(
       bloodBankProvider.select((s) => s.activeAppointments),
     );
+    final closedAppointments = ref.watch(
+      bloodBankProvider.select((s) => s.closedAppointments),
+    );
+    final trustProfile = ref.watch(
+      bloodBankProvider.select((s) => s.trustProfile),
+    );
+    final activeDeferral = ref.watch(activeDonorDeferralProvider);
+    final enabizOutage = ref.watch(isEnabizOutageProvider);
 
     if (isLoading && profile == null) {
       return const RequestListSkeleton(itemCount: 4);
@@ -140,6 +149,111 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
               donorName: profile.donorName,
             )
           else ...[
+          if (activeDeferral != null) ...[
+            Container(
+              key: const Key('donor_deferral_safety_banner'),
+              margin: const EdgeInsets.only(bottom: AppSpacing.md),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppTheme.primaryRedDark, width: 1.5),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.health_and_safety_outlined,
+                    color: AppTheme.primaryRedDark,
+                    size: 24,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Karantinalı / Bağış Engelli — Sağlık Güvenliği Uyarısı',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13.5,
+                                  color: AppTheme.primaryRedDark,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryRedDark,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                activeDeferral.isPermanent
+                                    ? 'SÜRESİZ ENGEL'
+                                    : 'BİTİŞ: ${activeDeferral.formattedUntil}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          activeDeferral.donorPortalWarningMessage,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.darkNavy,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (enabizOutage) ...[
+            Container(
+              key: const Key('donor_enabiz_outage_banner'),
+              margin: const EdgeInsets.only(bottom: AppSpacing.md),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.warningAmber),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.cloud_off_outlined,
+                    color: Color(0xFFB45309),
+                    size: 20,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'e-Nabız tıbbi geçmişi çekilemiyor — Manuel tarama anketi zorunlu',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           // Dijital Bağışçı & Tıbbi Uygunluk Kartı
           Container(
             padding: const EdgeInsets.all(18),
@@ -298,9 +412,111 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
               ],
             ),
           ),
+          if (trustProfile.isRestricted() || trustProfile.noShowCount > 0) ...[
+            const SizedBox(height: AppSpacing.md),
+            Container(
+              key: const Key('donor_trust_status_banner'),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: trustProfile.isRestricted()
+                    ? const Color(0xFFFEF2F2)
+                    : const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: trustProfile.isRestricted()
+                      ? AppTheme.primaryRed
+                      : const Color(0xFFF59E0B),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    trustProfile.isRestricted()
+                        ? Icons.lock_clock_rounded
+                        : Icons.warning_amber_rounded,
+                    color: trustProfile.isRestricted()
+                        ? AppTheme.primaryRed
+                        : const Color(0xFFD97706),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Güven Puanı: ${trustProfile.trustScore}/100 • Gelmeme: ${trustProfile.noShowCount}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            color: trustProfile.isRestricted()
+                                ? AppTheme.primaryRedDark
+                                : const Color(0xFF92400E),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          trustProfile.isRestricted()
+                              ? 'Üst üste randevuya gelmediğiniz için ${trustProfile.formattedRestrictedUntil}\'e kadar online randevu alamazsınız. Bağış için merkeze randevusuz başvurabilirsiniz.'
+                              : 'Randevunuza gelmediğiniz için güven puanınız düştü. Bir kez daha iptal etmeden gelmezseniz 15 gün online randevu kısıtlaması uygulanır.',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.darkNavy,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          key: const Key('donor_dashboard_reset_trust_btn'),
+                          onPressed: () {
+                            ref
+                                .read(bloodBankProvider.notifier)
+                                .resetTrustProfile();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                backgroundColor: AppTheme.successGreen,
+                                content: Text(
+                                  'Kısıtlama kaldırıldı ve No-Show sayacı sıfırlandı (Güven Puanı: 100).',
+                                ),
+                              ),
+                            );
+                          },
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: AppTheme.darkNavy,
+                            side: const BorderSide(color: AppTheme.borderLight),
+                          ),
+                          icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                          label: const Text(
+                            'Kısıtlamayı ve No-Show Sayacını Sıfırla (Test)',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (activeAppointments.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.md),
+            const Text(
+              'Aktif Randevum',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
             for (final apt in activeAppointments)
+              AppointmentPrepCard(appointment: apt),
+          ],
+          if (closedAppointments.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            const Text(
+              'Son Randevu İşlemleri',
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            for (final apt in closedAppointments.take(3))
               AppointmentPrepCard(appointment: apt),
           ],
           const SizedBox(height: AppSpacing.md),
@@ -414,8 +630,6 @@ class _DonorDashboardPageState extends ConsumerState<DonorDashboardPage> {
           OfficialMedalProgressCard(totalDonations: profile.totalDonations),
           const SizedBox(height: AppSpacing.md),
           const DonorVitalTrendCard(),
-          const SizedBox(height: AppSpacing.md),
-          const DonorAutologousCard(),
           const SizedBox(height: AppSpacing.md),
           OutlinedButton.icon(
             key: const Key('open_digital_donor_form_btn'),

@@ -14,6 +14,8 @@ from app.core.security import (
     get_current_user,
     hash_password,
     rate_limit_dependency,
+    read_rate_limiter,
+    sanitize_text_input,
     verify_password,
 )
 from app.models.user import UserRole
@@ -74,6 +76,11 @@ class RegisterRequest(BaseModel):
         if "@" not in normalized or "." not in normalized.split("@")[-1]:
             raise ValueError("Geçerli bir e-posta adresi giriniz.")
         return normalized
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, v: str) -> str:
+        return sanitize_text_input(v, field_name="Ad Soyad")
 
     @field_validator("password")
     @classmethod
@@ -182,7 +189,11 @@ async def login(payload: LoginRequest) -> TokenResponse:
     )
 
 
-@router.get("/me", response_model=UserPublicResponse)
+@router.get(
+    "/me",
+    response_model=UserPublicResponse,
+    dependencies=[Depends(rate_limit_dependency(read_rate_limiter, "auth_me"))],
+)
 async def me(current_user: AuthenticatedUser = Depends(get_current_user)) -> UserPublicResponse:
     user = _USERS.get(current_user.email)
     if user is None:

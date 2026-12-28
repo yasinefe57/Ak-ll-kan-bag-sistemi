@@ -17,6 +17,7 @@ class UserRole(str, Enum):
     DONOR = "donor"
     PATIENT = "patient"
     HOSPITAL = "hospital"
+    MINISTRY = "ministry"
     ADMIN = "admin"
 
 

@@ -336,11 +336,13 @@ class _ColdChainUnitTile extends ConsumerWidget {
           SizedBox(
             height: 112,
             width: double.infinity,
-            child: CustomPaint(
-              painter: ColdChainChartPainter(
-                samples: unit.samples,
-                minSafeC: unit.minSafeC,
-                maxSafeC: unit.maxSafeC,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: ColdChainChartPainter(
+                  samples: unit.samples,
+                  minSafeC: unit.minSafeC,
+                  maxSafeC: unit.maxSafeC,
+                ),
               ),
             ),
           ),

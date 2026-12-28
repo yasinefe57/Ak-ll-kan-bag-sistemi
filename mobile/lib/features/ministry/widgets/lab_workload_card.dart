@@ -7,12 +7,25 @@ import '../../auth/providers/auth_provider.dart';
 import '../providers/lab_workload_provider.dart';
 
 /// Bölge Laboratuvarı İş Yükü Dengeleme (NAT / ELISA) yönetim kartı.
-class LabWorkloadCard extends ConsumerWidget {
+class LabWorkloadCard extends ConsumerStatefulWidget {
   const LabWorkloadCard({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LabWorkloadCard> createState() => _LabWorkloadCardState();
+}
+
+class _LabWorkloadCardState extends ConsumerState<LabWorkloadCard> {
+  String? _lastBalanceFeedback;
+
+  @override
+  Widget build(BuildContext context) {
     final labs = ref.watch(labWorkloadProvider);
+    final bottleneckCount = labs.where((l) => l.isBottleneck).length;
+    final avgWait = labs.isEmpty
+        ? 0
+        : (labs.fold<int>(0, (s, l) => s + l.estimatedWaitMinutes) /
+                labs.length)
+            .round();
 
     return Card(
       child: Padding(
@@ -20,23 +33,102 @@ class LabWorkloadCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Icon(Icons.biotech_outlined, color: AppTheme.primaryRed),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Bölge Laboratuvarı İş Yükü Dengeleme (NAT / ELISA)',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
-                  ),
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.biotech_outlined, color: AppTheme.primaryRed),
+                    SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Bölge Laboratuvarı İş Yükü Dengeleme (NAT / ELISA)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+                if (bottleneckCount > 0)
+                  ElevatedButton.icon(
+                    key: const Key('lab_balance_all_btn'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryRed,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 40),
+                    ),
+                    onPressed: () {
+                      final res = ref
+                          .read(labWorkloadProvider.notifier)
+                          .rebalanceAllBottlenecks();
+                      if (res == null) return;
+                      final user = ref.read(authProvider).user;
+                      ref.read(auditLogProvider.notifier).record(
+                            action: AuditAction.labLoadBalanced,
+                            actorName: user?.fullName ?? 'Bakanlık Koordinatörü',
+                            actorRole: user?.role.name ?? 'ministry',
+                            targetId: 'all-bottlenecks',
+                            detail: res.summaryMessage,
+                          );
+                      setState(() => _lastBalanceFeedback = res.summaryMessage);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          backgroundColor: AppTheme.successGreen,
+                          content: Text(res.summaryMessage),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.balance, size: 16),
+                    label: const Text(
+                      'Yük Dengele',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Kapasitesi %85 üzeri darboğaz merkezlerdeki numuneleri tek tıkla en müsait bölge laboratuvarına yönlendirin.',
-              style: TextStyle(fontSize: 12, color: AppTheme.slateMuted),
+            Text(
+              'Kapasitesi %80 üzeri yoğun merkezlerdeki fazla numuneleri düşük yoğunluklu bölge laboratuvarlarına aktarın • Ort. Bekleme: $avgWait dk',
+              style: const TextStyle(fontSize: 12, color: AppTheme.slateMuted),
             ),
+            if (_lastBalanceFeedback != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const Key('lab_balance_feedback_banner'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.successGreen),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.check_circle_outline,
+                      size: 18,
+                      color: AppTheme.successGreen,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _lastBalanceFeedback!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.successGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             for (final lab in labs)
               Container(
@@ -124,15 +216,15 @@ class LabWorkloadCard extends ConsumerWidget {
                                         user?.fullName ?? 'Bakanlık Koordinatörü',
                                     actorRole: user?.role.name ?? 'ministry',
                                     targetId: lab.id,
-                                    detail:
-                                        '${res.movedSamples} numune ${res.fromLab.city} → ${res.toLab.city} laboratuvarına yönlendirildi.',
+                                    detail: res.summaryMessage,
                                   );
+                              setState(
+                                () => _lastBalanceFeedback = res.summaryMessage,
+                              );
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   backgroundColor: AppTheme.successGreen,
-                                  content: Text(
-                                    '${res.movedSamples} numune ${res.toLab.city} laboratuvarına yönlendirildi.',
-                                  ),
+                                  content: Text(res.summaryMessage),
                                 ),
                               );
                             },

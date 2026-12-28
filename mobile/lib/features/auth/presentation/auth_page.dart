@@ -279,12 +279,12 @@ class _AuthPageState extends ConsumerState<AuthPage> {
         boxShadow: const [
           BoxShadow(
             color: Color(0x143D0A14),
-            blurRadius: 36,
-            offset: Offset(0, 14),
+            blurRadius: 12,
+            offset: Offset(0, 6),
           ),
           BoxShadow(
             color: Color(0x0A1E293B),
-            blurRadius: 10,
+            blurRadius: 6,
             offset: Offset(0, 2),
           ),
         ],

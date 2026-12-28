@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../ministry/providers/system_health_provider.dart';
 import '../models/medical_eligibility.dart';
 import '../providers/eligibility_provider.dart';
 
@@ -127,6 +128,7 @@ class _PreDonationScreeningSheetState
   Widget build(BuildContext context) {
     final draft = _buildDraftProfile();
     final result = draft.evaluate();
+    final enabizOutage = ref.watch(isEnabizOutageProvider);
     final maxHeight = MediaQuery.sizeOf(context).height * 0.9;
 
     return Container(
@@ -193,6 +195,39 @@ class _PreDonationScreeningSheetState
               ],
             ),
           ),
+          if (enabizOutage)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Container(
+                key: const Key('enabiz_outage_manual_screening_banner'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.warningAmber),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: Color(0xFFB45309),
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'e-Nabız tıbbi geçmişi çekilemiyor — Manuel tarama anketi zorunlu',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           const Divider(height: 1),
           Expanded(
             child: SingleChildScrollView(
@@ -289,11 +324,11 @@ class _PreDonationScreeningSheetState
                   const SizedBox(height: 14),
                   if (!result.canDonate) _IneligibleResultCard(result: result),
                   if (result.canDonate) ...[
-                    Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFECFDF3),
+                    Material(
+                      color: const Color(0xFFECFDF3),
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFBBF7D0)),
+                        side: const BorderSide(color: Color(0xFFBBF7D0)),
                       ),
                       child: CheckboxListTile(
                         key: const Key('screening_honesty_checkbox'),

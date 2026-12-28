@@ -2,17 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../auth/models/auth_models.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../../hospital/models/autologous_donation_models.dart';
 import '../../hospital/services/autologous_donation_service.dart';
 
-/// Donör / Hasta panelinde salt okunur Otolog (Kendi Kendine) Kan Bağışı takip kartı.
+/// Standart bağışçı rolünde gizli tutulan, yalnızca yetkili kurum/hekim
+/// görünümünde salt okunur özet sunabilen otolog takip kartı.
 class DonorAutologousCard extends ConsumerWidget {
-  const DonorAutologousCard({super.key});
+  const DonorAutologousCard({
+    super.key,
+    this.actorRole = 'donor',
+  });
+
+  final String actorRole;
 
   String _formatDate(DateTime dt) =>
       '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}.${dt.year}';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final sessionRole = ref.watch(authProvider.select((s) => s.user?.role));
+    final hasSessionAccess =
+        sessionRole == AuthRole.hospital || sessionRole == AuthRole.admin;
+    if (!hasSessionAccess && !isAuthorizedAutologousRole(actorRole)) {
+      return const SizedBox.shrink();
+    }
+
     final records = ref.watch(
       autologousDonationProvider.select((s) => s.records),
     );

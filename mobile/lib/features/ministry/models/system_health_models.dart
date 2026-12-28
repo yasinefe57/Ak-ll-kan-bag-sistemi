@@ -44,3 +44,24 @@ class SystemIntegrationHealth {
     );
   }
 }
+
+/// DevOps Canlı Olay & Kurtarma Günlüğü (Incident Log) kaydı.
+class SystemIncidentLogEntry {
+  const SystemIncidentLogEntry({
+    required this.id,
+    required this.serviceId,
+    required this.serviceName,
+    required this.timestamp,
+    required this.isOutage,
+    required this.message,
+    required this.fallbackAction,
+  });
+
+  final String id;
+  final String serviceId;
+  final String serviceName;
+  final DateTime timestamp;
+  final bool isOutage;
+  final String message;
+  final String fallbackAction;
+}

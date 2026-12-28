@@ -70,13 +70,30 @@ class BloodRequestRepository {
       protocolNo: 'PRT-2026-8412',
       bloodGroup: '0-',
       unitsNeeded: 2,
+      unitsFulfilled: 1,
       urgency: RequestUrgency.critical,
       latitude: 41.0186,
       longitude: 28.9344,
-      createdAt: DateTime.now().subtract(const Duration(minutes: 14)),
+      createdAt: DateTime.now().subtract(const Duration(hours: 7, minutes: 20)),
       verificationStatus: RequestVerificationStatus.verifiedInstitutional,
       smsOtpVerified: true,
       notes: 'Acil cerrahi müdahale için taze kan ihtiyacı.',
+    ),
+    BloodRequestItem(
+      id: 'req-106',
+      hospitalName: 'İstanbul Şehir Hastanesi',
+      approximateArea: 'Başakşehir Yerleşkesi',
+      department: 'Acil Tıp • Transfüzyon Merkezi',
+      protocolNo: 'PRT-2026-8450',
+      bloodGroup: 'A-',
+      unitsNeeded: 2,
+      urgency: RequestUrgency.critical,
+      latitude: 41.1066,
+      longitude: 28.7810,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 22)),
+      verificationStatus: RequestVerificationStatus.verifiedInstitutional,
+      smsOtpVerified: true,
+      notes: 'Travma acil servisi için doğrulanmış kurumsal kan talebi.',
     ),
     BloodRequestItem(
       id: 'req-102',
@@ -101,10 +118,11 @@ class BloodRequestRepository {
       protocolNo: 'PRT-2026-8340',
       bloodGroup: 'B-',
       unitsNeeded: 3,
+      unitsFulfilled: 1,
       urgency: RequestUrgency.critical,
       latitude: 41.1066,
       longitude: 28.7810,
-      createdAt: DateTime.now().subtract(const Duration(hours: 1, minutes: 20)),
+      createdAt: DateTime.now().subtract(const Duration(hours: 5, minutes: 20)),
       verificationStatus: RequestVerificationStatus.verifiedInstitutional,
       smsOtpVerified: true,
     ),
@@ -432,6 +450,21 @@ class BloodRequestRepository {
     if (index == -1) return null;
     final updated = _localStore[index].copyWith(
       lastRenewedAt: now ?? DateTime.now(),
+    );
+    _localStore[index] = updated;
+    _cache.clear();
+    return updated;
+  }
+
+  /// Hekim tarafından ihtiyaç karşılandığında talebi 24 saati beklemeden kapatır.
+  BloodRequestItem? closeRequestAsFulfilled(String requestId) {
+    final index = _localStore.indexWhere((r) => r.id == requestId);
+    if (index == -1) return null;
+    final current = _localStore[index];
+    final updated = current.copyWith(
+      status: 'closed',
+      unitsFulfilled: current.unitsNeeded,
+      verificationStatus: RequestVerificationStatus.fulfilledClosed,
     );
     _localStore[index] = updated;
     _cache.clear();

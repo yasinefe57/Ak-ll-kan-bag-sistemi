@@ -110,6 +110,24 @@ class DonorDashboardNotifier extends StateNotifier<DonorDashboardState> {
       badges: updatedProfile.evaluateBadges(),
     );
   }
+
+  /// No-show / QR okutma sonrası güven puanı ve kısıtlama bilgisini profil özetiyle senkronize eder.
+  void syncTrustProfile({
+    required int trustScore,
+    required int noShowCount,
+    DateTime? restrictedUntil,
+  }) {
+    final current = state.profile;
+    if (current == null) return;
+    state = state.copyWith(
+      profile: current.copyWith(
+        trustScore: trustScore,
+        noShowCount: noShowCount,
+        restrictedUntil: restrictedUntil,
+        clearRestriction: restrictedUntil == null,
+      ),
+    );
+  }
 }
 
 final donorDashboardProvider =

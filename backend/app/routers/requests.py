@@ -6,15 +6,19 @@ import secrets
 from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.core.config import settings
 from app.core.security import (
     AuthenticatedUser,
     mask_email,
+    mask_sensitive_text,
     rate_limit_dependency,
+    read_rate_limiter,
     request_rate_limiter,
     require_roles,
+    sanitize_text_input,
+    sensitive_action_rate_limiter,
 )
 from app.models.user import UserRole
 from app.routers.matches import (
@@ -88,7 +92,7 @@ def _record_audit(
         "actor_email": masked_actor,
         "actor_role": actor_role,
         "target_id": target_id,
-        "detail": detail,
+        "detail": mask_sensitive_text(detail),
     }
     AUDIT_LOG_STORE.appendleft(entry)
     return entry
@@ -170,6 +174,25 @@ class CreateBloodRequestPayload(BaseModel):
     longitude: float = Field(..., ge=-180.0, le=180.0)
     radius_km: float = Field(default=15.0, ge=1.0, le=100.0)
 
+    @field_validator("hospital_name")
+    @classmethod
+    def sanitize_hospital_name(cls, v: str) -> str:
+        return sanitize_text_input(v, field_name="Hastane Adı")
+
+    @field_validator("department")
+    @classmethod
+    def sanitize_department(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return sanitize_text_input(v, field_name="Bölüm")
+
+    @field_validator("protocol_no")
+    @classmethod
+    def sanitize_protocol(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return sanitize_text_input(v, field_name="Protokol No")
+
 
 class CreateBloodRequestResponse(BaseModel):
     request_id: int
@@ -189,6 +212,13 @@ class ReviewRequestPayload(BaseModel):
     approve: bool
     rejection_reason: Optional[str] = Field(default=None, max_length=240)
     radius_km: float = Field(default=15.0, ge=1.0, le=100.0)
+
+    @field_validator("rejection_reason")
+    @classmethod
+    def sanitize_rejection_reason(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return sanitize_text_input(v, field_name="Ret Gerekçesi")
 
 
 class ReviewRequestResponse(BaseModel):
@@ -255,6 +285,7 @@ async def create_blood_request(
     is_institutional = user.role in {UserRole.HOSPITAL, UserRole.ADMIN}
     protocol = (payload.protocol_no or "").strip().upper()
     department = (payload.department or "Acil Servis (Kırmızı Alan)").strip()
+    otp_verified = is_institutional
 
     if not is_institutional:
         if not payload.edevlet_verified:
@@ -270,7 +301,8 @@ async def create_blood_request(
                 detail="Sadece e-Devlet/e-Nabız (simülasyon) ile doğrulanmış hesaplar acil kan talebi açabilir.",
             )
 
-        if not _verify_sms_otp(user.email, payload.sms_otp_code):
+        otp_verified = _verify_sms_otp(user.email, payload.sms_otp_code)
+        if not otp_verified:
             _record_audit(
                 action="ANTI_SPAM_ENGELI",
                 actor_email=user.email,
@@ -364,7 +396,7 @@ async def create_blood_request(
         requester_email=user.email,
         verification_status=verification_status,
         verified_badge=verified_badge,
-        sms_otp_verified=is_institutional or (payload.sms_otp_code == SIMULATED_SMS_OTP),
+        sms_otp_verified=otp_verified,
         created_at=now,
         last_renewed_at=now,
     )
@@ -411,6 +443,7 @@ async def create_blood_request(
 @router.post(
     "/{request_id}/review",
     response_model=ReviewRequestResponse,
+    dependencies=[Depends(rate_limit_dependency(sensitive_action_rate_limiter, "review_request"))],
 )
 async def review_pending_request(
     request_id: int,
@@ -467,7 +500,10 @@ async def review_pending_request(
     )
 
 
-@router.post("/{request_id}/renew")
+@router.post(
+    "/{request_id}/renew",
+    dependencies=[Depends(rate_limit_dependency(sensitive_action_rate_limiter, "renew_request"))],
+)
 async def renew_request_ttl(
     request_id: int,
     user: AuthenticatedUser = Depends(require_roles(UserRole.HOSPITAL, UserRole.ADMIN)),
@@ -492,7 +528,10 @@ async def renew_request_ttl(
     }
 
 
-@router.post("/archive-expired")
+@router.post(
+    "/archive-expired",
+    dependencies=[Depends(rate_limit_dependency(sensitive_action_rate_limiter, "archive_expired"))],
+)
 async def archive_expired_requests_endpoint(
     _user: AuthenticatedUser = Depends(require_roles(UserRole.HOSPITAL, UserRole.ADMIN)),
 ) -> dict[str, object]:
@@ -507,6 +546,7 @@ async def archive_expired_requests_endpoint(
 @router.post(
     "/{request_id}/report",
     response_model=ReportSuspiciousResponse,
+    dependencies=[Depends(rate_limit_dependency(sensitive_action_rate_limiter, "report_suspicious"))],
 )
 async def report_suspicious_request(
     request_id: int,
@@ -562,7 +602,10 @@ async def report_suspicious_request(
     )
 
 
-@router.get("/audit-logs")
+@router.get(
+    "/audit-logs",
+    dependencies=[Depends(rate_limit_dependency(read_rate_limiter, "audit_logs"))],
+)
 async def get_audit_logs(
     _user: AuthenticatedUser = Depends(require_roles(UserRole.HOSPITAL, UserRole.ADMIN)),
 ) -> dict[str, object]:
@@ -628,6 +671,7 @@ async def respond_to_request(
 @router.get(
     "/{request_id}/donor-contact/{donor_id}",
     response_model=DonorContactPayload,
+    dependencies=[Depends(rate_limit_dependency(sensitive_action_rate_limiter, "donor_contact"))],
 )
 async def get_approved_donor_contact(
     request_id: int,

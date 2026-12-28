@@ -12,16 +12,24 @@ Future<void> showTransfusionReactionSheet(
   BuildContext context,
   WidgetRef ref, {
   required String hospitalName,
+  String? initialPatientName,
+  String? initialProtocolNo,
+  String? initialUnitCode,
+  String? initialBloodGroup,
+  void Function(TransfusionReactionReport report)? onReactionRecorded,
 }) async {
   final formKey = GlobalKey<FormState>();
-  final patientCtrl = TextEditingController(text: 'Ahmet Yılmaz');
-  final protocolCtrl = TextEditingController(text: 'PRT-2026-8841');
-  final unitCtrl = TextEditingController(text: '=G123426004812');
+  final patientCtrl =
+      TextEditingController(text: initialPatientName ?? 'Ahmet Yılmaz');
+  final protocolCtrl =
+      TextEditingController(text: initialProtocolNo ?? 'PRT-2026-8841');
+  final unitCtrl =
+      TextEditingController(text: initialUnitCode ?? '=G123426004812');
   final actionCtrl = TextEditingController(
     text: 'Transfüzyon derhal durduruldu, damar yolu %0.9 NaCl ile açık tutuldu, numuneler laboratuvara gönderildi.',
   );
 
-  var selectedGroup = 'A+';
+  var selectedGroup = initialBloodGroup ?? 'A+';
   var reactionType = TransfusionReactionType.febrileNonHemolytic;
   var severity = ReactionSeverity.moderate;
   TransfusionReactionReport? generatedReport;
@@ -241,6 +249,7 @@ Future<void> showTransfusionReactionSheet(
                                 detail:
                                     '${report.reactionType.label} (${report.severity.label})',
                               );
+                          onReactionRecorded?.call(report);
                           setModalState(() => generatedReport = report);
                         },
                         icon: const Icon(Icons.verified_outlined),

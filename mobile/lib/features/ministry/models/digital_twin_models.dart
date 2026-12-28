@@ -24,9 +24,28 @@ enum WeatherTrafficCondition {
   final double spoilageMultiplier;
 }
 
+/// Dijital İkiz What-If Kriz Senaryosu.
+enum DigitalTwinScenario {
+  normal('Normal Akış', 1.0, 0.0, 1.0),
+  holidaySurge('Bayram Tatili (+%40 Talep Artışı)', 1.40, 1.0, 1.08),
+  winterStorm('Kış Fırtınası (Kara Yolu +5 Saat Gecikme)', 1.15, 5.0, 1.25);
+
+  const DigitalTwinScenario(
+    this.label,
+    this.demandMultiplier,
+    this.extraRoadDelayHours,
+    this.extraSpoilageMultiplier,
+  );
+
+  final String label;
+  final double demandMultiplier;
+  final double extraRoadDelayHours;
+  final double extraSpoilageMultiplier;
+}
+
 enum AutonomousOrderStatus {
   pending('Onay Bekliyor'),
-  approved('Onaylandı — Sevk Emri İletildi'),
+  approved('Sevkiyatta'),
   postponed('Ertelendi');
 
   const AutonomousOrderStatus(this.label);
@@ -64,19 +83,47 @@ class DigitalTwinNode {
   final double normX;
   final double normY;
 
-  /// Belirli saat ufku (24 / 48 / 72 saat) sonunda tahmini kalan ünite.
-  int projectedUnitsAfter(int horizonHours) {
+  /// Belirli saat ufku (24 / 48 / 72 saat) ve kriz senaryosu sonunda tahmini kalan ünite.
+  int projectedUnitsAfter(
+    int horizonHours, {
+    DigitalTwinScenario scenario = DigitalTwinScenario.normal,
+  }) {
     final days = horizonHours / 24.0;
-    final consumed = (dailyConsumptionUnits * days).round();
-    final effectiveDecayRate =
-        (shelfLifeDecayPerHourPercent * condition.spoilageMultiplier) / 100.0;
+    final consumed =
+        (dailyConsumptionUnits * scenario.demandMultiplier * days).round();
+    final effectiveDecayRate = (shelfLifeDecayPerHourPercent *
+            condition.spoilageMultiplier *
+            scenario.extraSpoilageMultiplier) /
+        100.0;
     final spoiled = (currentUnits * effectiveDecayRate * horizonHours).round();
     final remaining = currentUnits - consumed - spoiled;
     return remaining < 0 ? 0 : remaining;
   }
 
-  bool willBottleneckIn(int horizonHours) =>
-      projectedUnitsAfter(horizonHours) < criticalThresholdUnits;
+  /// Darboğaz açığını (sıfıra sabitlenmemiş gerçek net fark) hesaplar.
+  int projectedDeficitFor(
+    int horizonHours, {
+    DigitalTwinScenario scenario = DigitalTwinScenario.normal,
+  }) {
+    final days = horizonHours / 24.0;
+    final consumed =
+        (dailyConsumptionUnits * scenario.demandMultiplier * days).round();
+    final effectiveDecayRate = (shelfLifeDecayPerHourPercent *
+            condition.spoilageMultiplier *
+            scenario.extraSpoilageMultiplier) /
+        100.0;
+    final spoiled = (currentUnits * effectiveDecayRate * horizonHours).round();
+    final rawRemaining = currentUnits - consumed - spoiled;
+    final targetSafeLevel = criticalThresholdUnits + 12;
+    return (targetSafeLevel - rawRemaining).clamp(0, 120);
+  }
+
+  bool willBottleneckIn(
+    int horizonHours, {
+    DigitalTwinScenario scenario = DigitalTwinScenario.normal,
+  }) =>
+      projectedUnitsAfter(horizonHours, scenario: scenario) <
+      criticalThresholdUnits;
 
   DigitalTwinNode copyWith({
     int? currentUnits,
@@ -114,7 +161,10 @@ class DigitalTwinEdge {
   final double baseEtaHours;
   final WeatherTrafficCondition condition;
 
-  double get effectiveEtaHours => baseEtaHours + condition.delayHours;
+  double effectiveEtaHours({
+    DigitalTwinScenario scenario = DigitalTwinScenario.normal,
+  }) =>
+      baseEtaHours + condition.delayHours + scenario.extraRoadDelayHours;
 }
 
 class AutonomousLogisticsOrder {
@@ -174,15 +224,18 @@ class DigitalTwinSnapshot {
     required this.nodes,
     required this.edges,
     required this.orders,
+    this.scenario = DigitalTwinScenario.normal,
   });
 
   final int horizonHours;
   final List<DigitalTwinNode> nodes;
   final List<DigitalTwinEdge> edges;
   final List<AutonomousLogisticsOrder> orders;
+  final DigitalTwinScenario scenario;
 
-  int get bottleneckCount =>
-      nodes.where((n) => n.willBottleneckIn(horizonHours)).length;
+  int get bottleneckCount => nodes
+      .where((n) => n.willBottleneckIn(horizonHours, scenario: scenario))
+      .length;
 
   int get pendingOrderCount =>
       orders.where((o) => o.status == AutonomousOrderStatus.pending).length;

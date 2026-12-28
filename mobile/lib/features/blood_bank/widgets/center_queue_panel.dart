@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/searchable_province_field.dart';
 import '../models/center_queue_models.dart';
 import '../services/center_queue_service.dart';
 
@@ -13,6 +14,9 @@ class CenterQueuePanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final centers = ref.watch(
       centerQueueProvider.select((s) => s.centers),
+    );
+    final selectedProvince = ref.watch(
+      centerQueueProvider.select((s) => s.selectedProvince),
     );
     final activeTicket = ref.watch(
       centerQueueProvider.select((s) => s.activeTicket),
@@ -64,6 +68,16 @@ class CenterQueuePanel extends ConsumerWidget {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 12),
+            SearchableProvinceField(
+              key: const Key('center_queue_province_picker'),
+              value: selectedProvince,
+              labelText: 'İl Seçin (81 İl Kan Merkezleri)',
+              isDense: true,
+              onChanged: (province) => ref
+                  .read(centerQueueProvider.notifier)
+                  .selectProvince(province),
             ),
             if (lastNotification != null) ...[
               const SizedBox(height: 12),

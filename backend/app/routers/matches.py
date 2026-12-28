@@ -7,7 +7,12 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.core.security import AuthenticatedUser, require_roles
+from app.core.security import (
+    AuthenticatedUser,
+    rate_limit_dependency,
+    read_rate_limiter,
+    require_roles,
+)
 from app.models.user import UserRole
 from app.services.ai_matcher import AIDonorMatcher, DonorCandidate
 from app.services.geo import filter_by_bounding_box_and_radius
@@ -181,7 +186,11 @@ SAMPLE_DONORS: list[DonorRecord] = [
 ]
 
 
-@router.get("/{request_id}/matches", response_model=PaginatedMatchesResponse)
+@router.get(
+    "/{request_id}/matches",
+    response_model=PaginatedMatchesResponse,
+    dependencies=[Depends(rate_limit_dependency(read_rate_limiter, "get_matches"))],
+)
 async def get_request_matches(
     request_id: int,
     radius_km: float = Query(default=15.0, ge=1.0, le=100.0),

@@ -393,9 +393,9 @@ class _BloodJourneySheetState extends State<_BloodJourneySheet> {
             borderRadius: BorderRadius.circular(20),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x283D0A14),
-                blurRadius: 18,
-                offset: Offset(0, 8),
+                color: Color(0x243D0A14),
+                blurRadius: 10,
+                offset: Offset(0, 5),
               ),
             ],
           ),

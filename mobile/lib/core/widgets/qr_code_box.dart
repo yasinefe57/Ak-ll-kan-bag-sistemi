@@ -27,10 +27,12 @@ class QrCodeBox extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFE6DDE2)),
       ),
-      child: CustomPaint(
-        painter: _DeterministicQrPainter(
-          data: data,
-          color: foregroundColor,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _DeterministicQrPainter(
+            data: data,
+            color: foregroundColor,
+          ),
         ),
       ),
     );

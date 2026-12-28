@@ -6,7 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../services/donor_churn_service.dart';
 
-/// Bakanlık Komuta Merkezi — AI Donör Kayıp (Churn) Tahmini ve Geri Kazanım kartı.
+/// Bakanlık Komuta Merkezi — Bölge ve Kan Grubu Bazlı Toplu AI Donör Geri Kazanım Kampanyaları.
 class DonorChurnCard extends ConsumerStatefulWidget {
   const DonorChurnCard({super.key});
 
@@ -15,67 +15,52 @@ class DonorChurnCard extends ConsumerStatefulWidget {
 }
 
 class _DonorChurnCardState extends ConsumerState<DonorChurnCard> {
-  late List<DonorChurnCandidate> _candidates;
+  final Set<String> _expandedCampaignIds = <String>{};
 
-  @override
-  void initState() {
-    super.initState();
-    _candidates = [
-      DonorChurnEngine.evaluate(
-        donorId: 'dnr-401',
-        rawName: 'Ahmet Demir',
-        bloodGroup: '0-',
-        daysSinceLastDonation: 265,
-        pastDonationsCount: 7,
-      ),
-      DonorChurnEngine.evaluate(
-        donorId: 'dnr-402',
-        rawName: 'Zeynep Kaya',
-        bloodGroup: 'A-',
-        daysSinceLastDonation: 195,
-        pastDonationsCount: 4,
-      ),
-      DonorChurnEngine.evaluate(
-        donorId: 'dnr-403',
-        rawName: 'Murat Şahin',
-        bloodGroup: 'B+',
-        daysSinceLastDonation: 182,
-        pastDonationsCount: 3,
-      ),
-    ];
-  }
+  void _launchBulkCampaign(DonorChurnCampaign campaign) {
+    final launched = ref
+        .read(donorChurnCampaignProvider.notifier)
+        .launchCampaign(campaign.id);
+    if (launched == null) return;
 
-  void _scheduleWinback(DonorChurnCandidate c) {
-    final msg = DonorChurnEngine.resolveDispatchWindow(DateTime.now());
-    setState(() {
-      _candidates = [
-        for (final item in _candidates)
-          if (item.donorId == c.donorId)
-            item.copyWith(winbackScheduled: true)
-          else
-            item,
-      ];
-    });
+    final dispatchMsg = DonorChurnEngine.resolveDispatchWindow(DateTime.now());
     final user = ref.read(authProvider).user;
     ref.read(auditLogProvider.notifier).record(
           action: AuditAction.churnWinbackScheduled,
           actorName: user?.fullName ?? 'Bakanlık AI Koordinatörü',
           actorRole: user?.role.name ?? 'ministry',
-          targetId: c.donorId,
-          detail: '${c.maskedName} (${c.bloodGroup}) — $msg',
+          targetId: campaign.id,
+          detail:
+              '${campaign.region} • ${campaign.bloodGroup} (${campaign.targetDonorCount} donör, +${campaign.estimatedReturnUnits} ünite) toplu SMS/Push kampanyası başlatıldı. $dispatchMsg',
         );
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppTheme.successGreen,
-        content: Text('${c.maskedName}: $msg'),
+        content: Text(
+          '${campaign.region} (${campaign.bloodGroup}): ${campaign.targetDonorCount} donöre toplu hatırlatma başlatıldı (Tahmini +${campaign.estimatedReturnUnits} Ünite).',
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheduledCount =
-        _candidates.where((c) => c.winbackScheduled).length;
+    final campaigns = ref.watch(donorChurnCampaignProvider);
+    final activeCampaigns = campaigns.where((c) => c.isDispatched).toList();
+    final activeCount = activeCampaigns.length;
+    final activeEstimatedUnits = activeCampaigns.fold<int>(
+      0,
+      (sum, c) => sum + c.estimatedReturnUnits,
+    );
+    final totalPotentialUnits = campaigns.fold<int>(
+      0,
+      (sum, c) => sum + c.estimatedReturnUnits,
+    );
+    final activeTargetDonors = activeCampaigns.fold<int>(
+      0,
+      (sum, c) => sum + c.targetDonorCount,
+    );
 
     return Card(
       child: Padding(
@@ -89,7 +74,7 @@ class _DonorChurnCardState extends ConsumerState<DonorChurnCard> {
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'AI Donör Kayıp (Churn) Tahmini & Geri Kazanım',
+                    'AI Donör Kayıp (Churn) Tahmini & Toplu Geri Kazanım',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
                   ),
                 ),
@@ -97,72 +82,236 @@ class _DonorChurnCardState extends ConsumerState<DonorChurnCard> {
             ),
             const SizedBox(height: 6),
             Text(
-              '180+ gündür bağış yapmayan düzenli donörler (KVKK maskeli) • Etki Önizleme: +%34 geri dönüş, +${_candidates.length} Ünite potansiyel ($scheduledCount planlandı)',
+              'Bölge ve kan grubu bazlı 180+ gündür bağış yapmayan donör segmentleri (KVKK uyumlu)',
               style: const TextStyle(fontSize: 12, color: AppTheme.slateMuted),
             ),
             const SizedBox(height: 10),
-            for (final c in _candidates)
-              Container(
-                key: Key('churn_row_${c.donorId}'),
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF9F6F8),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE6DDE2)),
+            // Etki Önizleme Sayacı
+            Container(
+              key: const Key('churn_impact_summary_banner'),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: activeCount > 0
+                    ? const Color(0xFFECFDF5)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: activeCount > 0
+                      ? AppTheme.successGreen
+                      : AppTheme.borderLight,
                 ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: AppTheme.primaryRed.withValues(alpha: 0.12),
-                      child: Text(
-                        c.bloodGroup,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.primaryRed,
-                        ),
-                      ),
+              ),
+              child: Wrap(
+                spacing: 14,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    'Aktif Kampanya: $activeCount / ${campaigns.length}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: activeCount > 0
+                          ? AppTheme.successGreen
+                          : AppTheme.darkNavy,
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${c.maskedName} • ${c.riskLevel.label} (%${c.riskScore})',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12.5,
-                            ),
-                          ),
-                          Text(
-                            'Son bağış: ${c.daysSinceLastDonation} gün önce • ${c.pastDonationsCount} geçmiş bağış',
+                  ),
+                  Text(
+                    'Erişilen Donör: $activeTargetDonors',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.darkNavy,
+                    ),
+                  ),
+                  Text(
+                    'Etki Önizleme: +$activeEstimatedUnits / +$totalPotentialUnits Ünite',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (final cmp in campaigns) ...[
+              Container(
+                key: Key('churn_campaign_${cmp.id}'),
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: cmp.isDispatched
+                      ? const Color(0xFFECFDF5)
+                      : const Color(0xFFF9F6F8),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: cmp.isDispatched
+                        ? AppTheme.successGreen
+                        : const Color(0xFFE6DDE2),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 18,
+                          backgroundColor:
+                              AppTheme.primaryRed.withValues(alpha: 0.12),
+                          child: Text(
+                            cmp.bloodGroup,
                             style: const TextStyle(
                               fontSize: 11.5,
-                              color: AppTheme.slateMuted,
+                              fontWeight: FontWeight.w900,
+                              color: AppTheme.primaryRed,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${cmp.bloodGroup} Kan Grubu • ${cmp.region}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                  color: AppTheme.darkNavy,
+                                ),
+                              ),
+                              Text(
+                                '${cmp.inactiveDaysThreshold}+ Gündür Bağış Yapmayan ${cmp.targetDonorCount} Donör • Tahmini Geri Dönüş: +${cmp.estimatedReturnUnits} Ünite (%${cmp.estimatedReturnPercent})',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppTheme.slateMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cmp.isDispatched
+                                ? AppTheme.successGreen.withValues(alpha: 0.15)
+                                : AppTheme.warningAmber.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            cmp.statusLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: cmp.isDispatched
+                                  ? AppTheme.successGreen
+                                  : const Color(0xFFB45309),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    c.winbackScheduled
-                        ? const Icon(
-                            Icons.check_circle,
-                            color: AppTheme.successGreen,
-                          )
-                        : OutlinedButton(
-                            key: Key('churn_winback_${c.donorId}'),
-                            onPressed: () => _scheduleWinback(c),
-                            child: const Text(
-                              'Planla',
-                              style: TextStyle(fontSize: 12),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ElevatedButton.icon(
+                          key: Key('churn_launch_${cmp.id}'),
+                          onPressed: cmp.isDispatched
+                              ? null
+                              : () => _launchBulkCampaign(cmp),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryRed,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(0, 40),
+                          ),
+                          icon: Icon(
+                            cmp.isDispatched
+                                ? Icons.check_circle_outline
+                                : Icons.send_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            cmp.isDispatched
+                                ? 'Aktif / Gönderildi'
+                                : 'Toplu Hatırlatma Başlat (SMS/Push)',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
+                        ),
+                        TextButton.icon(
+                          key: Key('churn_expand_${cmp.id}'),
+                          onPressed: () {
+                            setState(() {
+                              if (_expandedCampaignIds.contains(cmp.id)) {
+                                _expandedCampaignIds.remove(cmp.id);
+                              } else {
+                                _expandedCampaignIds.add(cmp.id);
+                              }
+                            });
+                          },
+                          icon: Icon(
+                            _expandedCampaignIds.contains(cmp.id)
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            size: 18,
+                          ),
+                          label: const Text(
+                            'KVKK Maskeli Örnek Liste',
+                            style: TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_expandedCampaignIds.contains(cmp.id)) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppTheme.borderLight),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Örnek Donör Segmenti (KVKK Maskeli):',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.slateMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            for (final d in cmp.sampleDonors)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Text(
+                                  '• ${d.maskedName} (${d.bloodGroup}) — Son bağış: ${d.daysSinceLastDonation} gün önce • ${d.pastDonationsCount} bağış • Risk: %${d.riskScore}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppTheme.darkNavy,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
+            ],
           ],
         ),
       ),

@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/security/audit_log.dart';
+import '../../../core/security/privacy_masker.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../hemovigilance/services/isbt128_service.dart';
 import '../models/hospital_models.dart';
+import '../providers/hospital_provider.dart';
 import '../services/bedside_verification_service.dart';
 
 /// Hasta Başı Çift Barkod Doğrulama (Bedside Verification) 2 adımlı güvenlik ekranı.
@@ -89,6 +91,11 @@ class _BedsideVerificationSheetState
           targetId: widget.order.protocolNo,
           detail: res.reason,
         );
+    if (res.isApproved) {
+      ref.read(hospitalPortalProvider.notifier).markBedsideVerified(
+            widget.order.id,
+          );
+    }
     setState(() {
       _result = res;
       _step = 2;
@@ -207,7 +214,7 @@ class _BedsideVerificationSheetState
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Hasta Başı Çift Barkod Doğrulama (${widget.order.protocolNo})',
+                        'Hasta Başı Çift Barkod Doğrulama (${PrivacyMasker.maskProtocolNo(widget.order.protocolNo)})',
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,

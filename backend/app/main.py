@@ -18,8 +18,10 @@ from app.core.monitoring import (
 from app.core.security import AuthenticatedUser, require_roles
 from app.models.user import UserRole
 from app.routers.auth import router as auth_router
+from app.routers.irdp import router as irdp_router
 from app.routers.matches import router as matches_router
 from app.routers.requests import router as requests_router
+from app.routers.stock_forecast import router as stock_forecast_router
 
 settings.validate_production_security()
 configure_logging(settings.LOG_LEVEL)
@@ -55,9 +57,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()"
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
         if not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
             response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
-        if request.url.path.startswith(("/auth", "/requests")):
+        if request.url.path.startswith(("/auth", "/requests", "/irdp", "/ministry")):
             response.headers["Cache-Control"] = "no-store"
         if _is_production:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -77,6 +81,8 @@ app.add_middleware(ObservabilityMiddleware)
 app.include_router(auth_router)
 app.include_router(requests_router)
 app.include_router(matches_router)
+app.include_router(irdp_router)
+app.include_router(stock_forecast_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -102,6 +108,11 @@ async def turkish_validation_exception_handler(
 @app.get("/health", tags=["Sistem"])
 async def health_check() -> dict[str, Any]:
     """Sunucu sağlık kontrolü."""
+    if _is_production:
+        return {
+            "status": "ok",
+            "checks": {"api": "ok"},
+        }
     return {
         "status": "ok",
         "service": "akilli-kan-bagisi-api",

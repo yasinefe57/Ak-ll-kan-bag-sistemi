@@ -11,10 +11,10 @@ import '../../hemovigilance/widgets/cold_chain_monitor_card.dart';
 import '../../ministry/services/roi_economy_service.dart';
 import '../../ministry/widgets/asos_afad_bridge_card.dart';
 import '../../ministry/widgets/bi_report_card.dart';
-import '../../ministry/widgets/irdp_rare_network_panel.dart';
 import '../../ministry/widgets/live_transfer_tracker_card.dart';
 import '../../ministry/widgets/roi_economy_card.dart';
 import '../../donor/widgets/platelet_vigil_calendar_panel.dart';
+import '../../notifications/providers/notification_provider.dart';
 import '../../request/models/blood_request_model.dart';
 import '../../request/providers/emergency_request_provider.dart';
 import '../models/hospital_models.dart';
@@ -27,8 +27,10 @@ import '../widgets/genotypic_matching_panel.dart';
 import '../widgets/iso15189_calibration_panel.dart';
 import '../widgets/lookback_recall_panel.dart';
 import '../widgets/medula_billing_card.dart';
+import '../widgets/rare_blood_escalation_panel.dart';
 import '../widgets/reaction_report_sheet.dart';
 import '../widgets/resource_consumable_panel.dart';
+import '../widgets/stock_movement_modal.dart';
 import '../widgets/surgery_exchange_panel.dart';
 import '../widgets/autologous_donation_panel.dart';
 
@@ -49,6 +51,28 @@ const _bloodGroups = <String>['0-', '0+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'];
 class HospitalPortalPage extends ConsumerWidget {
   const HospitalPortalPage({super.key});
 
+  Future<void> _openStockMovementModal(
+    BuildContext context, {
+    String? bloodGroup,
+  }) async {
+    final result = await showHospitalStockMovementModal(
+      context,
+      initialBloodGroup: bloodGroup,
+    );
+    if (result != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor:
+              result.isInbound ? AppTheme.successGreen : AppTheme.primaryRed,
+          content: Text(
+            '${result.bloodGroup} (${result.isInbound ? "+" : "-"}${result.units} Ünite) • '
+            'DIN: ${result.dinBarcode} denetim izine kaydedildi.',
+          ),
+        ),
+      );
+    }
+  }
+
   Color _statusColor(CrossMatchStatus status) {
     switch (status) {
       case CrossMatchStatus.pending:
@@ -59,6 +83,118 @@ class HospitalPortalPage extends ConsumerWidget {
         return AppTheme.primaryRedDark;
       case CrossMatchStatus.readyForTransfusion:
         return AppTheme.successGreen;
+    }
+  }
+
+  Future<void> _openSuspiciousReportDialog(
+    BuildContext context,
+    WidgetRef ref,
+    BloodRequestItem vReq,
+  ) async {
+    const reasons = <String>[
+      'Hasta protokol numarası tutarsız',
+      'Mükerrer veya sahte talep şüphesi',
+      'Kurum dışı yetkisiz bilgi paylaşımı',
+      'İhtiyaç kapandığı halde aktif bırakılmış',
+    ];
+    var selectedReason = reasons.first;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.flag_outlined, color: AppTheme.primaryRedDark),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Şüpheli Talep Bildir',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${vReq.bloodGroup} • ${vReq.hospitalName} talebi için gerekçe seçin. İhbar kaydı Bakanlık / Komuta Portalı bildirim kutusuna anlık iletilir.',
+                style: const TextStyle(fontSize: 12.5, color: AppTheme.slateMuted),
+              ),
+              const SizedBox(height: 10),
+              for (final reason in reasons)
+                RadioListTile<String>(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: reason,
+                  groupValue: selectedReason,
+                  activeColor: AppTheme.primaryRed,
+                  title: Text(reason, style: const TextStyle(fontSize: 13)),
+                  onChanged: (v) {
+                    if (v != null) setDialogState(() => selectedReason = v);
+                  },
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Vazgeç'),
+            ),
+            ElevatedButton(
+              key: Key('confirm_suspicious_report_btn_${vReq.id}'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryRedDark,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Bakanlığa İhbar Gönder'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+    try {
+      final updated = ref
+          .read(requestModerationProvider.notifier)
+          .reportSuspiciousRequest(requestId: vReq.id);
+      final user = ref.read(authProvider).user;
+      ref.read(roleNotificationsProvider.notifier).addMinistrySuspiciousReport(
+            requestId: vReq.id,
+            hospitalName: vReq.hospitalName,
+            bloodGroup: vReq.bloodGroup,
+            reason: selectedReason,
+            reporterName: user?.fullName ?? 'Hastane Hekimi',
+          );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: updated.verificationStatus ==
+                    RequestVerificationStatus.hiddenSuspicious
+                ? AppTheme.primaryRedDark
+                : AppTheme.warningAmber,
+            content: Text(
+              updated.verificationStatus ==
+                      RequestVerificationStatus.hiddenSuspicious
+                  ? '3 rapora ulaşan talep gizlendi ve Bakanlık Komuta kutusuna ihbar iletildi.'
+                  : 'Şüpheli talep Bakanlık / Komuta Portalına ihbar edildi (${updated.reportCount}/3).',
+            ),
+          ),
+        );
+      }
+    } on RequestPolicyException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
     }
   }
 
@@ -555,127 +691,215 @@ class HospitalPortalPage extends ConsumerWidget {
 
           const SizedBox(height: 16),
 
-          // Yayındaki Doğrulanmış Talepler: 24s TTL Yenileme & Şüpheli Bildirim
+          // Yayındaki Doğrulanmış Talepler: 24s TTL Yenileme & Güvenlik
           const Text(
             'Yayındaki Doğrulanmış Talepler (24 Saat TTL & Güvenlik)',
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
-          for (final vReq in moderation.verifiedRequests.take(4))
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
+          if (moderation.verifiedRequests.isEmpty)
+            const Card(
               child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.successGreen.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'Doğrulanmış Kurumsal Talep',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.successGreen,
+                padding: EdgeInsets.all(14),
+                child: Text(
+                  'Yayında aktif doğrulanmış kan talebi bulunmuyor.',
+                  style: TextStyle(fontSize: 13, color: AppTheme.slateMuted),
+                ),
+              ),
+            )
+          else
+            for (final vReq in moderation.verifiedRequests.take(5))
+              Card(
+                key: Key('verified_request_card_${vReq.id}'),
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.successGreen.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'Doğrulanmış Kurumsal Talep',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.successGreen,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '${vReq.bloodGroup} • ${vReq.hospitalName}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${vReq.bloodGroup} • ${vReq.hospitalName}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        OutlinedButton.icon(
-                          key: Key('renew_ttl_btn_${vReq.id}'),
-                          onPressed: () {
-                            ref
-                                .read(requestModerationProvider.notifier)
-                                .renewRequestTtl(vReq.id);
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  backgroundColor: AppTheme.successGreen,
-                                  content: Text(
-                                    'Talebin 24 saatlik TTL süresi yenilendi ve Audit Log\'a kaydedildi.',
+                          Container(
+                            key: Key('ttl_remaining_${vReq.id}'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: vReq.remainingTtlAt().inHours <= 6
+                                  ? AppTheme.primaryRed.withOpacity(0.12)
+                                  : const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: vReq.remainingTtlAt().inHours <= 6
+                                    ? AppTheme.primaryRed.withOpacity(0.4)
+                                    : const Color(0xFFF59E0B),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.timer_outlined,
+                                  size: 13,
+                                  color: vReq.remainingTtlAt().inHours <= 6
+                                      ? AppTheme.primaryRed
+                                      : const Color(0xFFB45309),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Kalan Süre: ${vReq.formattedRemainingTtl()}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: vReq.remainingTtlAt().inHours <= 6
+                                        ? AppTheme.primaryRed
+                                        : const Color(0xFFB45309),
                                   ),
                                 ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.update, size: 16),
-                          label: const Text('24 Saat Yenile (TTL)'),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      // Karşılanma İlerlemesi
+                      Row(
+                        children: [
+                          Text(
+                            '${vReq.unitsFulfilled} / ${vReq.unitsNeeded} Ünite Karşılandı',
+                            key: Key('fulfillment_text_${vReq.id}'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.darkNavy,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '%${(vReq.fulfillmentProgress * 100).round()}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.primaryRed,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: vReq.fulfillmentProgress,
+                          minHeight: 7,
+                          backgroundColor: const Color(0xFFE2E8F0),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            vReq.fulfillmentProgress >= 1.0
+                                ? AppTheme.successGreen
+                                : AppTheme.primaryRed,
+                          ),
                         ),
-                        TextButton.icon(
-                          key: Key('hospital_report_btn_${vReq.id}'),
-                          onPressed: () {
-                            try {
-                              final updated = ref
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          OutlinedButton.icon(
+                            key: Key('renew_ttl_btn_${vReq.id}'),
+                            onPressed: () {
+                              ref
                                   .read(requestModerationProvider.notifier)
-                                  .reportSuspiciousRequest(requestId: vReq.id);
+                                  .renewRequestTtl(vReq.id);
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    backgroundColor: updated.verificationStatus ==
-                                            RequestVerificationStatus
-                                                .hiddenSuspicious
-                                        ? AppTheme.primaryRedDark
-                                        : AppTheme.warningAmber,
+                                  const SnackBar(
+                                    backgroundColor: AppTheme.successGreen,
                                     content: Text(
-                                      updated.verificationStatus ==
-                                              RequestVerificationStatus
-                                                  .hiddenSuspicious
-                                          ? '3 rapora ulaşan talep otomatik gizlendi.'
-                                          : 'Şüpheli talep bildirildi (${updated.reportCount}/3).',
+                                      'TTL süresi 24 sa 00 dk olarak sıfırlandı ve Audit Log\'a kaydedildi.',
                                     ),
                                   ),
                                 );
                               }
-                            } on RequestPolicyException catch (e) {
+                            },
+                            icon: const Icon(Icons.update, size: 16),
+                            label: const Text('24 Saat Yenile (TTL)'),
+                          ),
+                          ElevatedButton.icon(
+                            key: Key('close_fulfilled_btn_${vReq.id}'),
+                            onPressed: () {
+                              ref
+                                  .read(requestModerationProvider.notifier)
+                                  .closeRequestAsFulfilled(vReq.id);
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(e.message)),
+                                  SnackBar(
+                                    backgroundColor: AppTheme.successGreen,
+                                    content: Text(
+                                      '${vReq.bloodGroup} talebi ihtiyaç karşılandı olarak kapatıldı ve yayından kaldırıldı.',
+                                    ),
+                                  ),
                                 );
                               }
-                            }
-                          },
-                          icon: const Icon(
-                            Icons.flag_outlined,
-                            size: 16,
-                            color: AppTheme.primaryRedDark,
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.successGreen,
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(Icons.check_circle_outline, size: 16),
+                            label: const Text(
+                              'İhtiyaç Karşılandı / Yayından Kaldır',
+                            ),
                           ),
-                          label: const Text(
-                            'Şüpheli Talep Bildir',
-                            style: TextStyle(color: AppTheme.primaryRedDark),
+                          TextButton.icon(
+                            key: Key('hospital_report_btn_${vReq.id}'),
+                            onPressed: () =>
+                                _openSuspiciousReportDialog(context, ref, vReq),
+                            icon: const Icon(
+                              Icons.flag_outlined,
+                              size: 16,
+                              color: AppTheme.primaryRedDark,
+                            ),
+                            label: const Text(
+                              'Şüpheli Talep Bildir',
+                              style: TextStyle(color: AppTheme.primaryRedDark),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
 
           const SizedBox(height: 16),
 
@@ -867,20 +1091,116 @@ class HospitalPortalPage extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: OutlinedButton.icon(
-                        key: Key('bedside_verify_open_${order.id}'),
-                        onPressed: () => showBedsideVerificationSheet(
-                          context,
-                          order: order,
-                        ),
-                        icon: const Icon(Icons.qr_code_scanner, size: 18),
-                        label: const Text('Hasta Başı Doğrulama'),
-                      ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (order.bedsideVerified)
+                          Container(
+                            key: Key('bedside_verified_badge_${order.id}'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppTheme.successGreen),
+                            ),
+                            child: const Text(
+                              '✅ Hasta Başı Doğrulandı',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF065F46),
+                              ),
+                            ),
+                          )
+                        else
+                          OutlinedButton.icon(
+                            key: Key('bedside_verify_open_${order.id}'),
+                            onPressed: () => showBedsideVerificationSheet(
+                              context,
+                              order: order,
+                            ),
+                            icon: const Icon(Icons.qr_code_scanner, size: 18),
+                            label: const Text('Hasta Başı Doğrulama'),
+                          ),
+                        if (order.eSignature != null)
+                          Container(
+                            key: Key('esignature_badge_${order.id}'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppTheme.successGreen),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.verified_user,
+                                  size: 15,
+                                  color: AppTheme.successGreen,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  'İmzalandı • ${order.eSignature!.signerName} (${order.eSignature!.signedAt.hour.toString().padLeft(2, '0')}:${order.eSignature!.signedAt.minute.toString().padLeft(2, '0')})',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF065F46),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          OutlinedButton.icon(
+                            key: Key('esignature_btn_${order.id}'),
+                            onPressed: () {
+                              final user = ref.read(authProvider).user;
+                              final doctorName =
+                                  user?.fullName ?? 'Dr. Yetkili Hekim';
+                              final stamp = ref
+                                  .read(hospitalPortalProvider.notifier)
+                                  .applyElectronicSignature(
+                                    order.id,
+                                    doctorName: doctorName,
+                                    newStatus: order.crossMatchStatus ==
+                                            CrossMatchStatus.pending
+                                        ? CrossMatchStatus.readyForTransfusion
+                                        : null,
+                                  );
+                              ref.read(auditLogProvider.notifier).record(
+                                    action:
+                                        AuditAction.electronicSignatureApplied,
+                                    actorName: doctorName,
+                                    actorRole:
+                                        user?.role.apiValue ?? 'hospital',
+                                    targetId: order.protocolNo,
+                                    detail: stamp.stampText,
+                                  );
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  backgroundColor: AppTheme.successGreen,
+                                  content: Text(stamp.stampText),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.draw_outlined, size: 17),
+                            label: const Text(
+                              '5070 e-İmza ile Onayla (Simülasyon)',
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(height: 10),
-                    if (order.eSignature != null)
+                    if (order.eSignature != null) ...[
+                      const SizedBox(height: 8),
                       Container(
                         key: Key('esignature_stamp_${order.id}'),
                         padding: const EdgeInsets.all(10),
@@ -906,53 +1226,170 @@ class HospitalPortalPage extends ConsumerWidget {
                             ),
                           ],
                         ),
-                      )
-                    else
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: OutlinedButton.icon(
-                          key: Key('esignature_btn_${order.id}'),
-                          onPressed: () {
-                            final user = ref.read(authProvider).user;
-                            final doctorName = user?.fullName ?? 'Dr. Yetkili Hekim';
-                            final stamp = ref
-                                .read(hospitalPortalProvider.notifier)
-                                .applyElectronicSignature(
-                                  order.id,
-                                  doctorName: doctorName,
-                                  newStatus:
-                                      order.crossMatchStatus == CrossMatchStatus.pending
-                                          ? CrossMatchStatus.readyForTransfusion
-                                          : null,
-                                );
-                            ref.read(auditLogProvider.notifier).record(
-                                  action: AuditAction.electronicSignatureApplied,
-                                  actorName: doctorName,
-                                  actorRole: user?.role.apiValue ?? 'hospital',
-                                  targetId: order.protocolNo,
-                                  detail: stamp.stampText,
-                                );
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                backgroundColor: AppTheme.successGreen,
-                                content: Text(stamp.stampText),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.draw_outlined, size: 17),
-                          label: const Text('5070 e-İmza ile Onayla (Simülasyon)'),
-                        ),
                       ),
+                    ],
+                    if (order.crossMatchStatus ==
+                        CrossMatchStatus.readyForTransfusion) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (!order.transfusionStarted)
+                            ElevatedButton.icon(
+                              key: Key('start_transfusion_btn_${order.id}'),
+                              onPressed: order.canStartTransfusion
+                                  ? () {
+                                      final started = ref
+                                          .read(hospitalPortalProvider.notifier)
+                                          .startTransfusion(order.id);
+                                      if (started && context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            backgroundColor:
+                                                AppTheme.successGreen,
+                                            content: Text(
+                                              '${PrivacyMasker.maskProtocolNo(order.protocolNo)} için transfüzyon başlatıldı. Hemovijilans takibi aktif.',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  : null,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryRed,
+                                foregroundColor: Colors.white,
+                              ),
+                              icon: const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Transfüzyonu Başlat'),
+                            )
+                          else ...[
+                            Container(
+                              key: Key('transfusion_started_badge_${order.id}'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFF2563EB),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.bloodtype_rounded,
+                                    size: 16,
+                                    color: Color(0xFF1D4ED8),
+                                  ),
+                                  SizedBox(width: 5),
+                                  Text(
+                                    'Transfüzyon Devam Ediyor',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF1D4ED8),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              key: Key('order_reaction_btn_${order.id}'),
+                              onPressed: () => showTransfusionReactionSheet(
+                                context,
+                                ref,
+                                hospitalName: state.hospitalName,
+                                initialPatientName: order.patientMaskedName,
+                                initialProtocolNo: order.protocolNo,
+                                initialUnitCode: order.unitBarcode,
+                                initialBloodGroup: order.bloodGroup,
+                                onReactionRecorded: (report) {
+                                  final label =
+                                      '${report.reactionType.label} (${report.severity.label}, ${report.reportedAt.year})';
+                                  ref
+                                      .read(hospitalPortalProvider.notifier)
+                                      .recordOrderReaction(order.id, label);
+                                },
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppTheme.primaryRedDark,
+                                side: const BorderSide(
+                                  color: AppTheme.primaryRedDark,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.assignment_late_outlined,
+                                size: 17,
+                              ),
+                              label: const Text(
+                                'Reaksiyon Bildir (Hemovijilans)',
+                              ),
+                            ),
+                          ],
+                          if (!order.canStartTransfusion &&
+                              !order.transfusionStarted)
+                            const Text(
+                              'Başlatmak için Hasta Başı Doğrulama ve 5070 e-İmza tamamlanmalıdır.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppTheme.slateMuted,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
 
           const SizedBox(height: 12),
-          // Hastane İçi Kan Stoku
-          const Text(
-            'Hastane İçi Kan Bankası Stoku',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          // Hastane İçi Kan Stoku (Kontrollü Stok Yönetimi — doğrudan +/- yok)
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Hastane İçi Kan Bankası Stoku',
+                      style:
+                          TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Stok değişiklikleri yalnızca ISBT 128 DIN barkodu ve gerekçe ile yapılır.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.slateMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                key: const Key('hospital_record_stock_movement_btn'),
+                onPressed: () => _openStockMovementModal(context),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.darkNavy,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(48, 44),
+                ),
+                icon: const Icon(Icons.swap_vert_rounded, size: 18),
+                label: const Text('Stok Hareketi Kaydet'),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           LayoutBuilder(
@@ -971,57 +1408,61 @@ class HospitalPortalPage extends ConsumerWidget {
                     SizedBox(
                       width: w,
                       child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                backgroundColor: s.isCritical
-                                    ? const Color(0xFFFDECEE)
-                                    : const Color(0xFFECFDF3),
-                                child: Text(
-                                  s.bloodGroup,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    color: s.isCritical
-                                        ? AppTheme.primaryRed
-                                        : AppTheme.successGreen,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: Key('hospital_stock_card_${s.bloodGroup}'),
+                          onTap: () => _openStockMovementModal(
+                            context,
+                            bloodGroup: s.bloodGroup,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  backgroundColor: s.isCritical
+                                      ? const Color(0xFFFDECEE)
+                                      : const Color(0xFFECFDF3),
+                                  child: Text(
+                                    s.bloodGroup,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      color: s.isCritical
+                                          ? AppTheme.primaryRed
+                                          : AppTheme.successGreen,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${s.availableUnits} Ünite Mevcut',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13.5,
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${s.availableUnits} Ünite Mevcut',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5,
+                                        ),
                                       ),
-                                    ),
-                                    Text(
-                                      'Rezerve: ${s.reservedUnits} • Eşik: ${s.criticalThreshold}',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: AppTheme.slateMuted,
+                                      Text(
+                                        'Rezerve: ${s.reservedUnits} • Eşik: ${s.criticalThreshold}',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: AppTheme.slateMuted,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              IconButton(
-                                tooltip: '1 Ünite Ekle',
-                                onPressed: () => ref
-                                    .read(hospitalPortalProvider.notifier)
-                                    .adjustStock(s.bloodGroup, 1),
-                                icon: const Icon(
-                                  Icons.add_circle_outline,
-                                  color: AppTheme.primaryRed,
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: AppTheme.slateMuted,
+                                  size: 20,
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -1029,6 +1470,173 @@ class HospitalPortalPage extends ConsumerWidget {
                 ],
               );
             },
+          ),
+          const SizedBox(height: 14),
+          // Son Stok Hareketleri (Silinemez Denetim İzi / Audit Log)
+          Row(
+            children: [
+              const Icon(
+                Icons.verified_user_outlined,
+                size: 19,
+                color: AppTheme.darkNavy,
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Son Stok Hareketleri (Denetim İzi / Audit Log)',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.lock_outline,
+                        size: 12, color: AppTheme.darkNavy),
+                    SizedBox(width: 4),
+                    Text(
+                      'Silinemez Kayıt',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.darkNavy,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Card(
+            key: const Key('hospital_stock_movements_audit_card'),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: state.stockMovements.isEmpty
+                  ? const Text(
+                      'Henüz kayıtlı stok hareketi bulunmuyor.',
+                      style:
+                          TextStyle(fontSize: 12.5, color: AppTheme.slateMuted),
+                    )
+                  : Column(
+                      children: [
+                        for (var i = 0;
+                            i < state.stockMovements.take(8).length;
+                            i++)
+                          Builder(
+                            builder: (_) {
+                              final mov = state.stockMovements[i];
+                              final accent = mov.isInbound
+                                  ? AppTheme.successGreen
+                                  : AppTheme.primaryRed;
+                              return Container(
+                                key: Key('stock_movement_entry_${mov.id}'),
+                                margin: EdgeInsets.only(
+                                  bottom: i ==
+                                          state.stockMovements.take(8).length -
+                                              1
+                                      ? 0
+                                      : 10,
+                                ),
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: accent.withOpacity(0.12),
+                                            borderRadius:
+                                                BorderRadius.circular(99),
+                                          ),
+                                          child: Text(
+                                            '${mov.isInbound ? "+" : "-"}${mov.units} Ünite • ${mov.bloodGroup}',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: accent,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            mov.type.label,
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppTheme.darkNavy,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          mov.formattedTimestamp,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.slateMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 12,
+                                      runSpacing: 4,
+                                      children: [
+                                        Text(
+                                          'Hekim: ${mov.doctorName}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.darkNavy,
+                                          ),
+                                        ),
+                                        Text(
+                                          'DIN: ${mov.dinBarcode}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.primaryRedDark,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Gerekçe: ${mov.justification}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.slateMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+            ),
           ),
           const SizedBox(height: 20),
           // FEFO Stok Sıralaması, ISBT 128 & Hastaneler Arası Acil Transfer
@@ -1184,7 +1792,7 @@ class HospitalPortalPage extends ConsumerWidget {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    '[${entry.action.code}] ${entry.actorLabel} (${entry.actorRole}) • ${entry.detail}',
+                                    '[${entry.timestamp.hour.toString().padLeft(2, '0')}:${entry.timestamp.minute.toString().padLeft(2, '0')}:${entry.timestamp.second.toString().padLeft(2, '0')}] [${entry.action.code}] ${entry.actorLabel} (${entry.actorRole}) • ${entry.detail}',
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                 ),
@@ -1232,7 +1840,7 @@ class HospitalPortalPage extends ConsumerWidget {
 enum _HospitalRndTab {
   none,
   genotypic,
-  irdp,
+  rareEscalation,
   lookback,
   surgeryExchange,
   plateletVigil,
@@ -1241,8 +1849,8 @@ enum _HospitalRndTab {
   autologous,
 }
 
-/// Faz V2-11: Talasemi/Orak Hücre Genotipik Eşleştirme ve IRDP/WHO Nadir Kan Ağı
-/// modüllerini yalnızca seçildiğinde (lazy-loaded) ekrana yükleyen bölüm.
+/// Faz V2-11: Talasemi/Orak Hücre Genotipik Eşleştirme ve Bakanlığa Nadir Kan
+/// Eskalasyon Bildirimi modüllerini yalnızca seçildiğinde (lazy-loaded) yükler.
 class _HospitalRndLazySection extends StatefulWidget {
   const _HospitalRndLazySection({required this.hospitalName});
 
@@ -1289,20 +1897,21 @@ class _HospitalRndLazySectionState extends State<_HospitalRndLazySection> {
               },
             ),
             ChoiceChip(
-              key: const Key('hospital_rnd_irdp_chip'),
-              label: const Text('WHO / IRDP Nadir Kan Ağı'),
-              selected: _activeTab == _HospitalRndTab.irdp,
+              key: const Key('hospital_rnd_rare_escalation_chip'),
+              label: const Text('Bakanlığa Nadir Kan Eskalasyonu'),
+              selected: _activeTab == _HospitalRndTab.rareEscalation,
               selectedColor: AppTheme.primaryRed,
               labelStyle: TextStyle(
-                color: _activeTab == _HospitalRndTab.irdp
+                color: _activeTab == _HospitalRndTab.rareEscalation
                     ? Colors.white
                     : AppTheme.darkNavy,
                 fontWeight: FontWeight.w700,
               ),
               onSelected: (selected) {
                 setState(() {
-                  _activeTab =
-                      selected ? _HospitalRndTab.irdp : _HospitalRndTab.none;
+                  _activeTab = selected
+                      ? _HospitalRndTab.rareEscalation
+                      : _HospitalRndTab.none;
                 });
               },
             ),
@@ -1403,7 +2012,7 @@ class _HospitalRndLazySectionState extends State<_HospitalRndLazySection> {
             ),
             ChoiceChip(
               key: const Key('hospital_rnd_autologous_chip'),
-              label: const Text('Otolog Bağışlar'),
+              label: const Text('Nadir Otolog Kilidi'),
               selected: _activeTab == _HospitalRndTab.autologous,
               selectedColor: AppTheme.primaryRed,
               labelStyle: TextStyle(
@@ -1425,11 +2034,11 @@ class _HospitalRndLazySectionState extends State<_HospitalRndLazySection> {
         if (_activeTab == _HospitalRndTab.genotypic) ...[
           const SizedBox(height: 12),
           const GenotypicMatchingPanel(),
-        ] else if (_activeTab == _HospitalRndTab.irdp) ...[
+        ] else if (_activeTab == _HospitalRndTab.rareEscalation) ...[
           const SizedBox(height: 12),
-          IrdpRareNetworkPanel(
+          RareBloodEscalationPanel(
+            hospitalName: widget.hospitalName,
             actorRole: 'hospital',
-            requestingHospital: widget.hospitalName,
           ),
         ] else if (_activeTab == _HospitalRndTab.lookback) ...[
           const SizedBox(height: 12),

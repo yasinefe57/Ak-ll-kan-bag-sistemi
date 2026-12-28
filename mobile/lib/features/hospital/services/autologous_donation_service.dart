@@ -35,7 +35,7 @@ class AutologousDonationNotifier
                 id: 'aut_1',
                 maskedPatientName: PrivacyMasker.maskName('Ayşe Demir'),
                 protocolNo: 'PRT-2026-8841',
-                bloodGroup: 'AB- (Bombay Alt Tip)',
+                bloodGroup: '0- (Bombay Fenotipi - Oh)',
                 plannedSurgeryDate:
                     DateTime.now().add(const Duration(days: 9)),
                 unitBarcode: '=T202600918452',
@@ -60,12 +60,36 @@ class AutologousDonationNotifier
     required String bloodGroup,
     required DateTime plannedSurgeryDate,
     required String hospitalName,
+    bool physicianApprovalConfirmed = false,
     int shelfLifeDays = 35,
   }) {
-    if (actorRole != 'hospital' && actorRole != 'admin') {
+    if (!isAuthorizedAutologousRole(actorRole)) {
       state = state.copyWith(
         lastError:
-            'RBAC Engeli: Otolog rezervasyon kilidi yalnızca Hastane/Hekim yetkisiyle oluşturulabilir.',
+            'RBAC Engeli: Otolog rezervasyon kilidi yalnızca Hastane / Kan Merkezi Yetkilisi veya Hekim yetkisiyle oluşturulabilir.',
+      );
+      return null;
+    }
+
+    if (patientFullName.trim().isEmpty || protocolNo.trim().isEmpty) {
+      state = state.copyWith(
+        lastError: 'Hasta Adı ve Protokol No alanları zorunludur.',
+      );
+      return null;
+    }
+
+    if (!kRareAutologousBloodGroups.contains(bloodGroup)) {
+      state = state.copyWith(
+        lastError:
+            'İsraf Önleme Kuralı: Yalnızca nadir fenotip veya çoklu antikor bulunan özel vakalar için otolog kilit oluşturulabilir.',
+      );
+      return null;
+    }
+
+    if (!physicianApprovalConfirmed) {
+      state = state.copyWith(
+        lastError:
+            'Hekim Onayı Gerekli: Nadir kan grubu / çoklu antikor ve hekim onayı beyanı işaretlenmeden kilit oluşturulamaz.',
       );
       return null;
     }

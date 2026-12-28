@@ -74,9 +74,11 @@ class DonorVitalTrendCard extends StatelessWidget {
             SizedBox(
               height: 110,
               width: double.infinity,
-              child: CustomPaint(
-                key: const Key('donor_hb_trend_chart'),
-                painter: _HbTrendChartPainter(readings: data),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  key: const Key('donor_hb_trend_chart'),
+                  painter: _HbTrendChartPainter(readings: data),
+                ),
               ),
             ),
             const SizedBox(height: 10),

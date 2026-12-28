@@ -7,11 +7,15 @@ class LabRebalanceResult {
     required this.fromLab,
     required this.toLab,
     required this.movedSamples,
+    this.avgWaitReductionMinutes = 0,
+    this.summaryMessage = '',
   });
 
   final RegionalLabStatus fromLab;
   final RegionalLabStatus toLab;
   final int movedSamples;
+  final int avgWaitReductionMinutes;
+  final String summaryMessage;
 }
 
 class LabWorkloadNotifier extends StateNotifier<List<RegionalLabStatus>> {
@@ -59,7 +63,14 @@ class LabWorkloadNotifier extends StateNotifier<List<RegionalLabStatus>> {
           ),
         ]);
 
-  /// Darboğaz (>= %85) laboratuvardan en müsait komşu laboratuvara yük kaydırır.
+  double _averageWait(List<RegionalLabStatus> list) {
+    if (list.isEmpty) return 0;
+    return list.fold<int>(0, (s, l) => s + l.estimatedWaitMinutes) /
+        list.length;
+  }
+
+  /// Yoğun (%80+) bir laboratuvardaki fazla numuneleri en müsait düşük yoğunluklu
+  /// laboratuvara (ör. Erzurum, Adana, Ankara) aktarır ve bekleme sürelerini yeniden hesaplar.
   LabRebalanceResult? rebalanceFrom(String bottleneckLabId) {
     final source = state.where((l) => l.id == bottleneckLabId).firstOrNull;
     if (source == null || !source.isBottleneck) return null;
@@ -68,21 +79,27 @@ class LabWorkloadNotifier extends StateNotifier<List<RegionalLabStatus>> {
       ..sort((a, b) => a.loadPercent.compareTo(b.loadPercent));
     if (candidates.isEmpty) return null;
 
+    final prevAvgWait = _averageWait(state);
     final target = candidates.first;
-    final movedSamples = (source.pendingSamples * 0.25).round().clamp(20, 150);
+    final movedSamples = (source.pendingSamples * 0.28).round().clamp(30, 160);
+    final sourceLoadDrop = ((movedSamples / 4.5).round()).clamp(14, 26);
+    final targetLoadGain = ((movedSamples / 6.5).round()).clamp(8, 18);
+    final sourceWaitDrop = ((movedSamples * 0.42).round()).clamp(25, 55);
+    final targetWaitGain = ((movedSamples * 0.12).round()).clamp(6, 18);
 
     final updatedSource = source.copyWith(
-      loadPercent: (source.loadPercent - 22).clamp(25, 100),
+      loadPercent: (source.loadPercent - sourceLoadDrop).clamp(35, 100),
       pendingSamples: (source.pendingSamples - movedSamples).clamp(0, 9999),
-      estimatedWaitMinutes: (source.estimatedWaitMinutes - 45).clamp(15, 300),
+      estimatedWaitMinutes:
+          (source.estimatedWaitMinutes - sourceWaitDrop).clamp(15, 300),
     );
     final updatedTarget = target.copyWith(
-      loadPercent: (target.loadPercent + 15).clamp(0, 95),
+      loadPercent: (target.loadPercent + targetLoadGain).clamp(0, 88),
       pendingSamples: target.pendingSamples + movedSamples,
-      estimatedWaitMinutes: target.estimatedWaitMinutes + 18,
+      estimatedWaitMinutes: target.estimatedWaitMinutes + targetWaitGain,
     );
 
-    state = [
+    final nextState = [
       for (final lab in state)
         if (lab.id == source.id)
           updatedSource
@@ -92,10 +109,51 @@ class LabWorkloadNotifier extends StateNotifier<List<RegionalLabStatus>> {
           lab,
     ];
 
+    final nextAvgWait = _averageWait(nextState);
+    final waitReduction = (prevAvgWait - nextAvgWait).round().clamp(1, 120);
+
+    state = nextState;
+
     return LabRebalanceResult(
       fromLab: updatedSource,
       toLab: updatedTarget,
       movedSamples: movedSamples,
+      avgWaitReductionMinutes: waitReduction,
+      summaryMessage:
+          '$movedSamples numune düşük yoğunluklu laboratuvarlara (${updatedTarget.city}) aktarıldı, ortalama bekleme süresi $waitReduction dk azaldı.',
+    );
+  }
+
+  /// Tüm yoğun (%80+) laboratuvarları tek tıkla düşük yoğunluklu laboratuvarlara dengeler.
+  LabRebalanceResult? rebalanceAllBottlenecks() {
+    final bottlenecks = state.where((l) => l.isBottleneck).toList();
+    if (bottlenecks.isEmpty) return null;
+
+    final prevAvgWait = _averageWait(state);
+    var totalMoved = 0;
+    RegionalLabStatus? lastFrom;
+    RegionalLabStatus? lastTo;
+
+    for (final b in bottlenecks) {
+      final res = rebalanceFrom(b.id);
+      if (res != null) {
+        totalMoved += res.movedSamples;
+        lastFrom = res.fromLab;
+        lastTo = res.toLab;
+      }
+    }
+
+    if (totalMoved == 0 || lastFrom == null || lastTo == null) return null;
+    final nextAvgWait = _averageWait(state);
+    final waitReduction = (prevAvgWait - nextAvgWait).round().clamp(1, 120);
+
+    return LabRebalanceResult(
+      fromLab: lastFrom,
+      toLab: lastTo,
+      movedSamples: totalMoved,
+      avgWaitReductionMinutes: waitReduction,
+      summaryMessage:
+          '$totalMoved numune düşük yoğunluklu laboratuvarlara aktarıldı, ortalama bekleme süresi $waitReduction dk azaldı.',
     );
   }
 }

@@ -4,9 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/empty_state_card.dart';
 import '../../../core/widgets/skeleton_widgets.dart';
+import '../../auth/models/auth_models.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../blood_bank/models/blood_bank_models.dart';
+import '../../blood_bank/providers/blood_bank_provider.dart';
+import '../../blood_bank/widgets/appointment_booking_sheet.dart';
 import '../../eligibility/widgets/pre_donation_screening_sheet.dart';
 import '../../ministry/providers/crisis_mode_provider.dart';
+import '../../ministry/providers/system_health_provider.dart';
 import '../../request/models/blood_request_model.dart';
 import '../models/notification_models.dart';
 import '../providers/notification_provider.dart';
@@ -30,7 +35,10 @@ class _NotificationCenterPageState
   void initState() {
     super.initState();
     Future.microtask(() {
-      ref.read(notificationCenterProvider.notifier).initialize();
+      final role = ref.read(authProvider).user?.role ?? AuthRole.donor;
+      if (!role.isInstitutional) {
+        ref.read(notificationCenterProvider.notifier).initialize();
+      }
     });
   }
 
@@ -140,6 +148,212 @@ class _NotificationCenterPageState
 
   @override
   Widget build(BuildContext context) {
+    final role = ref.watch(
+      authProvider.select((s) => s.user?.role ?? AuthRole.donor),
+    );
+    if (role.isHospital) {
+      return _buildInstitutionalInbox(
+        context,
+        role: AuthRole.hospital,
+        title: 'Hastane / Hekim Bildirim Kutusu',
+        subtitle:
+            'Cross-match sonuçları, 24 saatlik TTL uyarıları, kritik stok ve gelen kurye bildirimleri (yalnızca hastane rolüne özel).',
+        filters: const [
+          ('all', 'Tümü'),
+          ('unread', 'Okunmamış'),
+          ('hospitalCrossMatch', 'Cross-Match'),
+          ('hospitalTtlWarning', 'TTL Uyarısı'),
+          ('hospitalCriticalStock', 'Kritik Stok'),
+          ('hospitalCourier', 'Kurye & Transfer'),
+        ],
+      );
+    }
+    if (role.isMinistry) {
+      return _buildInstitutionalInbox(
+        context,
+        role: AuthRole.admin,
+        title: 'Bakanlık / Ulusal Komuta Bildirim Kutusu',
+        subtitle:
+            'Bölgesel kritik stok alarmları, hastanelerden gelen şüpheli talep ihbarları, Lookback/Recall ve DevOps/IoT uyarıları.',
+        filters: const [
+          ('all', 'Tümü'),
+          ('unread', 'Okunmamış'),
+          ('ministryRegionalStock', 'Bölgesel Stok'),
+          ('ministrySuspiciousReport', 'Şüpheli İhbar'),
+          ('ministryLookbackRecall', 'Lookback / Recall'),
+          ('ministryDevopsIot', 'DevOps / IoT'),
+        ],
+      );
+    }
+    return _buildDonorInbox(context);
+  }
+
+  Widget _buildInstitutionalInbox(
+    BuildContext context, {
+    required AuthRole role,
+    required String title,
+    required String subtitle,
+    required List<(String, String)> filters,
+  }) {
+    final roleNotifState = ref.watch(roleNotificationsProvider);
+    final allItems = roleNotifState.itemsForRole(role);
+    final activeFilter = roleNotifState.filterForRole(role);
+    final unreadCount = roleNotifState.unreadCountForRole(role);
+
+    final filtered = allItems.where((item) {
+      if (activeFilter == 'all') return true;
+      if (activeFilter == 'unread') return !item.isRead;
+      return item.category.name == activeFilter;
+    }).toList();
+
+    return Column(
+      key: Key('role_inbox_${role.apiValue}'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm + 4,
+            AppSpacing.md,
+            AppSpacing.xs,
+          ),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppTheme.borderLight),
+            ),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: const Color(0xFFFDECEE),
+                  child: Icon(
+                    role.isHospital
+                        ? Icons.local_hospital_outlined
+                        : Icons.hub_outlined,
+                    color: AppTheme.primaryRed,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                          color: AppTheme.darkNavy,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.slateMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: Key('mark_all_read_${role.apiValue}'),
+                  onPressed: unreadCount == 0
+                      ? null
+                      : () {
+                          ref
+                              .read(roleNotificationsProvider.notifier)
+                              .markAllRead(role);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              backgroundColor: AppTheme.successGreen,
+                              content: Text(
+                                'Tüm bildirimler okundu olarak işaretlendi.',
+                              ),
+                            ),
+                          );
+                        },
+                  icon: const Icon(Icons.done_all_rounded, size: 17),
+                  label: const Text('Tümünü Okundu İşaretle'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.xs,
+            AppSpacing.md,
+            AppSpacing.sm,
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (code, label) in filters) ...[
+                  ChoiceChip(
+                    key: Key('role_filter_${role.apiValue}_$code'),
+                    label: Text(
+                      code == 'unread' ? '$label ($unreadCount)' : label,
+                    ),
+                    selected: activeFilter == code,
+                    selectedColor: AppTheme.primaryRed,
+                    labelStyle: TextStyle(
+                      color: activeFilter == code
+                          ? Colors.white
+                          : AppTheme.darkNavy,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    onSelected: (_) => ref
+                        .read(roleNotificationsProvider.notifier)
+                        .setFilter(role, code),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? EmptyStateCard(
+                  icon: Icons.notifications_none_outlined,
+                  title: 'Bu Filtrede Bildirim Yok',
+                  description:
+                      'Seçili kategoride aktif bildirim bulunmuyor. Diğer filtreleri inceleyebilirsiniz.',
+                  actionLabel: 'Tümünü Göster',
+                  onAction: () => ref
+                      .read(roleNotificationsProvider.notifier)
+                      .setFilter(role, 'all'),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.xs,
+                    AppSpacing.md,
+                    96,
+                  ),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final item = filtered[index];
+                    return _RoleNotificationCard(
+                      item: item,
+                      onMarkRead: () => ref
+                          .read(roleNotificationsProvider.notifier)
+                          .markRead(role, item.id),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDonorInbox(BuildContext context) {
     final isLoading = ref.watch(
       notificationCenterProvider.select((s) => s.isLoading),
     );
@@ -156,9 +370,62 @@ class _NotificationCenterPageState
       notificationCenterProvider.select((s) => s.processingId),
     );
     final quietHours = ref.watch(quietHoursProvider);
+    final smsOutage = ref.watch(isSmsOtpOutageProvider);
+    final appointmentAlerts = ref.watch(
+      bloodBankProvider.select((s) => s.alerts),
+    );
+    final pendingConfirmAppointments = ref.watch(
+      bloodBankProvider.select(
+        (s) => s.activeAppointments
+            .where((a) => a.isPendingConfirmation)
+            .toList(),
+      ),
+    );
+    final donorRoleItems = ref.watch(
+      roleNotificationsProvider.select((s) => s.donorItems),
+    );
+    final totalDonorUnread = ref.watch(activeRoleUnreadNotificationCountProvider);
 
     return Column(
       children: [
+        if (smsOutage)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.md,
+              0,
+            ),
+            child: Container(
+              key: const Key('notifications_sms_fallback_badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF3B82F6)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.notifications_active_outlined,
+                    size: 18,
+                    color: Color(0xFF1D4ED8),
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Yedek İletişim Kanalı Aktif: Uygulama İçi Push Bildirim',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF1E3A8A),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.md,
@@ -313,13 +580,45 @@ class _NotificationCenterPageState
                   ),
                 ),
               ),
+              const Spacer(),
+              TextButton.icon(
+                key: const Key('mark_all_read_donor'),
+                onPressed: totalDonorUnread == 0
+                    ? null
+                    : () {
+                        ref
+                            .read(notificationCenterProvider.notifier)
+                            .markAllRead();
+                        ref.read(bloodBankProvider.notifier).markAllAlertsRead();
+                        ref
+                            .read(roleNotificationsProvider.notifier)
+                            .markAllRead(AuthRole.donor);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            backgroundColor: AppTheme.successGreen,
+                            content: Text(
+                              'Tüm bağışçı bildirimleri okundu olarak işaretlendi.',
+                            ),
+                          ),
+                        );
+                      },
+                icon: const Icon(Icons.done_all_rounded, size: 17),
+                label: const Text('Tümünü Okundu İşaretle'),
+              ),
             ],
           ),
         ),
         Expanded(
-          child: isLoading && visibleItems.isEmpty
+          child: isLoading &&
+                  visibleItems.isEmpty &&
+                  appointmentAlerts.isEmpty &&
+                  pendingConfirmAppointments.isEmpty &&
+                  donorRoleItems.isEmpty
               ? const RequestListSkeleton()
-              : visibleItems.isEmpty
+              : (visibleItems.isEmpty &&
+                      appointmentAlerts.isEmpty &&
+                      pendingConfirmAppointments.isEmpty &&
+                      donorRoleItems.isEmpty)
                   ? EmptyStateCard(
                       icon: Icons.notifications_none_outlined,
                       title: showPendingOnly
@@ -346,29 +645,486 @@ class _NotificationCenterPageState
                       onRefresh: () => ref
                           .read(notificationCenterProvider.notifier)
                           .loadNotifications(forceRefresh: true),
-                      child: ListView.separated(
+                      child: ListView(
                         padding: const EdgeInsets.fromLTRB(
                           AppSpacing.md,
                           AppSpacing.xs,
                           AppSpacing.md,
                           96,
                         ),
-                        itemCount: visibleItems.length,
-                        separatorBuilder: (_, __) =>
-                            const SizedBox(height: AppSpacing.sm + 4),
-                        itemBuilder: (context, index) {
-                          final item = visibleItems[index];
-                          return EmergencyNotificationCard(
-                            item: item,
-                            isProcessing: processingId == item.id,
-                            onAccept: () => _handleRespond(item.id, true),
-                            onDecline: () => _handleRespond(item.id, false),
-                          );
-                        },
+                        children: [
+                          // Katman 3: Onay Bekleyen Randevular için 12 Saat Kala Onay Kartı
+                          for (final apt in pendingConfirmAppointments)
+                            Card(
+                              key: Key('notif_pending_confirm_${apt.id}'),
+                              margin: const EdgeInsets.only(bottom: 10),
+                              color: const Color(0xFFFFFBEB),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side: const BorderSide(
+                                  color: Color(0xFFF59E0B),
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.event_available,
+                                          color: Color(0xFFD97706),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Randevu Katılım Onayı (${apt.code})',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 13.5,
+                                              color: Color(0xFF92400E),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      '${apt.centerName} • ${apt.timeSlot} randevunuz onay bekliyor. Gelmeyecekseniz slotun boşa çıkması için iptal edin.',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: AppTheme.darkNavy,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        ElevatedButton.icon(
+                                          key: Key(
+                                              'notif_confirm_attendance_btn_${apt.id}'),
+                                          onPressed: () {
+                                            ref
+                                                .read(
+                                                    bloodBankProvider.notifier)
+                                                .confirmAttendance(apt.id);
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              const SnackBar(
+                                                backgroundColor:
+                                                    AppTheme.successGreen,
+                                                content: Text(
+                                                  'Katılımınız onaylandı. Randevunuz kesinleşti!',
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor:
+                                                AppTheme.successGreen,
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.check_circle,
+                                            size: 17,
+                                          ),
+                                          label: const Text(
+                                            'Geliyorum, Randevuyu Onayla',
+                                          ),
+                                        ),
+                                        OutlinedButton.icon(
+                                          key: Key(
+                                              'notif_expire_btn_${apt.id}'),
+                                          onPressed: () {
+                                            ref
+                                                .read(
+                                                    bloodBankProvider.notifier)
+                                                .expireUnconfirmedAppointment(
+                                                    apt.id);
+                                          },
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor:
+                                                AppTheme.primaryRed,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.timer_off_outlined,
+                                            size: 16,
+                                          ),
+                                          label: const Text(
+                                            'Onay Süresi Doldu (Simüle Et)',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+
+                          // Katman 3, 4 & 5: Randevu ve Yedek Liste ("Boşluk Açıldı") Bildirimleri
+                          for (final alert in appointmentAlerts)
+                            _AppointmentAlertCard(
+                              alert: alert,
+                              onDismiss: () => ref
+                                  .read(bloodBankProvider.notifier)
+                                  .markAlertRead(alert.id),
+                              onQuickBook: alert.type ==
+                                          AppointmentAlertType
+                                              .waitlistSlotOpened &&
+                                      alert.centerName != null
+                                  ? () async {
+                                      ref
+                                          .read(bloodBankProvider.notifier)
+                                          .markAlertRead(alert.id);
+                                      await startDonationAppointmentFlow(
+                                        context,
+                                        ref,
+                                        centerName: alert.centerName!,
+                                        approximateArea:
+                                            alert.approximateArea ??
+                                                'Kan Bağışı Merkezi',
+                                      );
+                                    }
+                                  : null,
+                            ),
+
+                          // Bağışçı Bilgilendirme / Teşekkür / Uygunluk Bildirimleri
+                          if (!showPendingOnly)
+                            for (final dItem in donorRoleItems)
+                              _RoleNotificationCard(
+                                item: dItem,
+                                onMarkRead: () => ref
+                                    .read(roleNotificationsProvider.notifier)
+                                    .markRead(AuthRole.donor, dItem.id),
+                              ),
+
+                          // Acil Kan Çağrısı Bildirimleri
+                          for (var i = 0; i < visibleItems.length; i++) ...[
+                            if (i > 0)
+                              const SizedBox(height: AppSpacing.sm + 4),
+                            EmergencyNotificationCard(
+                              item: visibleItems[i],
+                              isProcessing: processingId == visibleItems[i].id,
+                              onAccept: () =>
+                                  _handleRespond(visibleItems[i].id, true),
+                              onDecline: () =>
+                                  _handleRespond(visibleItems[i].id, false),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
         ),
       ],
+    );
+  }
+}
+
+class _AppointmentAlertCard extends StatelessWidget {
+  const _AppointmentAlertCard({
+    required this.alert,
+    required this.onDismiss,
+    this.onQuickBook,
+  });
+
+  final AppointmentAlertNotification alert;
+  final VoidCallback onDismiss;
+  final VoidCallback? onQuickBook;
+
+  @override
+  Widget build(BuildContext context) {
+    final isWaitlist = alert.type == AppointmentAlertType.waitlistSlotOpened;
+    final isWarning = alert.type == AppointmentAlertType.noShowWarning ||
+        alert.type == AppointmentAlertType.autoCancelled;
+    final accent = isWaitlist
+        ? AppTheme.successGreen
+        : (isWarning ? AppTheme.primaryRed : const Color(0xFFD97706));
+
+    return Card(
+      key: Key('appointment_alert_${alert.id}'),
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: accent.withOpacity(0.45)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  isWaitlist
+                      ? Icons.notifications_active_rounded
+                      : (isWarning
+                          ? Icons.warning_amber_rounded
+                          : Icons.schedule_rounded),
+                  color: accent,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    alert.title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                if (!alert.isRead)
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              alert.message,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppTheme.darkNavy,
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (onQuickBook != null)
+                  ElevatedButton.icon(
+                    key: Key('waitlist_quick_book_${alert.id}'),
+                    onPressed: onQuickBook,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryRed,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.event_available, size: 17),
+                    label: const Text('Hemen Randevu Al'),
+                  ),
+                if (!alert.isRead)
+                  TextButton(
+                    onPressed: onDismiss,
+                    child: const Text('Okundu İşaretle'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoleNotificationCard extends StatelessWidget {
+  const _RoleNotificationCard({
+    required this.item,
+    required this.onMarkRead,
+  });
+
+  final RoleNotificationItem item;
+  final VoidCallback onMarkRead;
+
+  Color _accent() {
+    switch (item.severity) {
+      case RoleNotificationSeverity.critical:
+        return AppTheme.primaryRed;
+      case RoleNotificationSeverity.warning:
+        return const Color(0xFFD97706);
+      case RoleNotificationSeverity.info:
+        return AppTheme.darkNavy;
+    }
+  }
+
+  IconData _icon() {
+    switch (item.category) {
+      case RoleNotificationCategory.donorAppointment:
+        return Icons.event_available_outlined;
+      case RoleNotificationCategory.donorEligibility:
+        return Icons.volunteer_activism_outlined;
+      case RoleNotificationCategory.donorEmergency:
+        return Icons.emergency_outlined;
+      case RoleNotificationCategory.hospitalCrossMatch:
+        return Icons.biotech_outlined;
+      case RoleNotificationCategory.hospitalTtlWarning:
+        return Icons.timer_outlined;
+      case RoleNotificationCategory.hospitalCriticalStock:
+        return Icons.inventory_2_outlined;
+      case RoleNotificationCategory.hospitalCourier:
+        return Icons.local_shipping_outlined;
+      case RoleNotificationCategory.ministryRegionalStock:
+        return Icons.public_outlined;
+      case RoleNotificationCategory.ministrySuspiciousReport:
+        return Icons.flag_outlined;
+      case RoleNotificationCategory.ministryLookbackRecall:
+        return Icons.coronavirus_outlined;
+      case RoleNotificationCategory.ministryDevopsIot:
+        return Icons.sensors_off_outlined;
+    }
+  }
+
+  String _formatTime(DateTime dt) {
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'Az önce';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} dk önce';
+    if (diff.inHours < 24) return '${diff.inHours} sa önce';
+    return '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}.${dt.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = _accent();
+    return Card(
+      key: Key('role_notif_card_${item.id}'),
+      margin: const EdgeInsets.only(bottom: 10),
+      color: item.isRead ? Colors.white : accent.withOpacity(0.04),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: item.isRead
+              ? AppTheme.borderLight
+              : accent.withOpacity(0.45),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  radius: 18,
+                  backgroundColor: accent.withOpacity(0.12),
+                  child: Icon(_icon(), size: 18, color: accent),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              item.category.label,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                          if (item.sourceLabel != null)
+                            Text(
+                              item.sourceLabel!,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.slateMuted,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          Text(
+                            '• ${_formatTime(item.createdAt)}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.slateMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        item.title,
+                        style: TextStyle(
+                          fontWeight:
+                              item.isRead ? FontWeight.w700 : FontWeight.w800,
+                          fontSize: 13.5,
+                          color: AppTheme.darkNavy,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!item.isRead)
+                  Container(
+                    width: 9,
+                    height: 9,
+                    margin: const EdgeInsets.only(top: 4),
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              item.message,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppTheme.darkNavy,
+                height: 1.38,
+              ),
+            ),
+            if (item.referenceCode != null || !item.isRead) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  if (item.referenceCode != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Ref: ${item.referenceCode}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.darkNavy,
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  if (!item.isRead)
+                    TextButton.icon(
+                      key: Key('role_notif_mark_read_${item.id}'),
+                      onPressed: onMarkRead,
+                      icon: const Icon(Icons.check, size: 15),
+                      label: const Text('Okundu İşaretle'),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

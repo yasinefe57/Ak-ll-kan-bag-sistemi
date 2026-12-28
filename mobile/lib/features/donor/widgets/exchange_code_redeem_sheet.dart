@@ -2,19 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/searchable_province_field.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../hospital/services/surgery_exchange_service.dart';
-
-const _turkishCities = <String>[
-  'İzmir',
-  'İstanbul',
-  'Ankara',
-  'Bursa',
-  'Antalya',
-  'Adana',
-  'Trabzon',
-  'Gaziantep',
-];
 
 /// Başka bir şehirdeki akraba/gönüllünün kendi şehrindeki kan merkezinde
 /// Ameliyat Takas Kodu ile bağış/randevu eşleştirmesi yapmasını sağlayan alt sayfa.
@@ -132,18 +122,11 @@ class _ExchangeCodeRedeemSheetState
                 ),
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
+              SearchableProvinceField(
+                key: const Key('donor_exchange_city_picker'),
                 value: _selectedCity,
-                decoration: const InputDecoration(
-                  labelText: 'Bağış Yapacağınız Şehir',
-                  prefixIcon: Icon(Icons.location_city_outlined),
-                ),
-                items: _turkishCities
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _selectedCity = v);
-                },
+                labelText: 'Bağış Yapacağınız Şehir (81 İl)',
+                onChanged: (v) => setState(() => _selectedCity = v),
               ),
               if (previewOrder != null) ...[
                 const SizedBox(height: 12),

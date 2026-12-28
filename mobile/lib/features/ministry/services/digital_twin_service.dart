@@ -14,7 +14,7 @@ class DigitalTwinService {
           name: 'Marmara Bölge Kan Merkezi',
           type: SupplyNodeType.regionalBloodCenter,
           bloodGroup: 'B+',
-          currentUnits: 210,
+          currentUnits: 240,
           dailyConsumptionUnits: 34,
           criticalThresholdUnits: 70,
           shelfLifeDecayPerHourPercent: 0.08,
@@ -28,7 +28,7 @@ class DigitalTwinService {
           name: 'Orta Anadolu BKM & Lab',
           type: SupplyNodeType.regionalLab,
           bloodGroup: 'B+',
-          currentUnits: 165,
+          currentUnits: 195,
           dailyConsumptionUnits: 24,
           criticalThresholdUnits: 60,
           shelfLifeDecayPerHourPercent: 0.06,
@@ -70,7 +70,7 @@ class DigitalTwinService {
           name: 'Doğu Karadeniz Bölge Lab',
           type: SupplyNodeType.regionalLab,
           bloodGroup: 'A+',
-          currentUnits: 118,
+          currentUnits: 138,
           dailyConsumptionUnits: 14,
           criticalThresholdUnits: 45,
           shelfLifeDecayPerHourPercent: 0.07,
@@ -132,19 +132,22 @@ class DigitalTwinService {
         ),
       ];
 
-  /// 24/48/72 saatlik ufkuna göre darboğaza girecek düğümleri belirler ve
-  /// fazla stoku olan kaynak düğümlerden otonom lojistik emirleri üretir.
+  /// 24/48/72 saatlik ufku ve seçili kriz senaryosuna göre darboğaza girecek
+  /// düğümleri belirler ve fazla stoku olan kaynaklardan otonom emirler üretir.
   static List<AutonomousLogisticsOrder> generateAutonomousOrders({
     required List<DigitalTwinNode> nodes,
     required List<DigitalTwinEdge> edges,
     required int horizonHours,
+    DigitalTwinScenario scenario = DigitalTwinScenario.normal,
   }) {
-    final bottlenecks =
-        nodes.where((n) => n.willBottleneckIn(horizonHours)).toList();
+    final bottlenecks = nodes
+        .where((n) => n.willBottleneckIn(horizonHours, scenario: scenario))
+        .toList();
     final surplusNodes = nodes
         .where((n) =>
-            !n.willBottleneckIn(horizonHours) &&
-            n.projectedUnitsAfter(horizonHours) > n.criticalThresholdUnits + 25)
+            !n.willBottleneckIn(horizonHours, scenario: scenario) &&
+            n.projectedUnitsAfter(horizonHours, scenario: scenario) >
+                n.criticalThresholdUnits + 15)
         .toList();
 
     if (bottlenecks.isEmpty || surplusNodes.isEmpty) {
@@ -154,16 +157,30 @@ class DigitalTwinService {
     final orders = <AutonomousLogisticsOrder>[];
     for (var i = 0; i < bottlenecks.length; i++) {
       final target = bottlenecks[i];
+      // Doğrudan bağlantılı fazla stoklu kaynak öncelikli
+      final connectedSources = surplusNodes.where(
+        (s) =>
+            s.id != target.id &&
+            edges.any(
+              (e) =>
+                  (e.fromNodeId == s.id && e.toNodeId == target.id) ||
+                  (e.toNodeId == s.id && e.fromNodeId == target.id),
+            ),
+      );
       final sameGroupSource = surplusNodes.where(
         (s) => s.bloodGroup == target.bloodGroup && s.id != target.id,
       );
-      final source = sameGroupSource.isNotEmpty
-          ? sameGroupSource.first
-          : surplusNodes[i % surplusNodes.length];
+      final source = connectedSources.isNotEmpty
+          ? connectedSources.first
+          : (sameGroupSource.isNotEmpty
+              ? sameGroupSource.first
+              : surplusNodes[i % surplusNodes.length]);
 
-      final projectedTarget = target.projectedUnitsAfter(horizonHours);
-      final deficit = (target.criticalThresholdUnits + 20) - projectedTarget;
-      final transferUnits = deficit.clamp(15, 45);
+      final projectedTarget =
+          target.projectedUnitsAfter(horizonHours, scenario: scenario);
+      final deficit =
+          target.projectedDeficitFor(horizonHours, scenario: scenario);
+      final transferUnits = deficit.clamp(25, 65);
       final dispatchHour = i == 0 ? '14:00' : '${15 + i}:30';
 
       final matchingEdge = edges.where(
@@ -172,12 +189,14 @@ class DigitalTwinService {
             (e.toNodeId == source.id && e.fromNodeId == target.id),
       );
       final eta = matchingEdge.isNotEmpty
-          ? matchingEdge.first.effectiveEtaHours
-          : 5.5 + target.condition.delayHours;
+          ? matchingEdge.first.effectiveEtaHours(scenario: scenario)
+          : 5.5 +
+              target.condition.delayHours +
+              scenario.extraRoadDelayHours;
 
       orders.add(
         AutonomousLogisticsOrder(
-          id: 'twin-ord-${horizonHours}h-${i + 1}',
+          id: 'twin-ord-${scenario.name}-${horizonHours}h-${i + 1}',
           sourceNodeId: source.id,
           sourceCity: source.city,
           targetNodeId: target.id,
@@ -190,8 +209,8 @@ class DigitalTwinService {
           dispatchTimeLabel: dispatchHour,
           etaHours: eta,
           reasonSummary:
-              '$horizonHours saatlik tahmin: ${target.city} tahmini $projectedTarget üniteye düşüyor '
-              '(Eşik: ${target.criticalThresholdUnits} • ${target.condition.label}).',
+              '$horizonHours saatlik tahmin (${scenario.label}): ${target.city} tahmini $projectedTarget üniteye düşüyor '
+              '(Eşik: ${target.criticalThresholdUnits}).',
           status: AutonomousOrderStatus.pending,
         ),
       );
@@ -208,6 +227,7 @@ class DigitalTwinNotifier extends StateNotifier<DigitalTwinSnapshot> {
 
   static DigitalTwinSnapshot _buildInitialSnapshot({
     required int horizonHours,
+    DigitalTwinScenario scenario = DigitalTwinScenario.normal,
     List<DigitalTwinNode>? customNodes,
   }) {
     final nodes = customNodes ?? DigitalTwinService.seedNodes();
@@ -216,12 +236,14 @@ class DigitalTwinNotifier extends StateNotifier<DigitalTwinSnapshot> {
       nodes: nodes,
       edges: edges,
       horizonHours: horizonHours,
+      scenario: scenario,
     );
     return DigitalTwinSnapshot(
       horizonHours: horizonHours,
       nodes: nodes,
       edges: edges,
       orders: orders,
+      scenario: scenario,
     );
   }
 
@@ -230,12 +252,33 @@ class DigitalTwinNotifier extends StateNotifier<DigitalTwinSnapshot> {
       nodes: state.nodes,
       edges: state.edges,
       horizonHours: hours,
+      scenario: state.scenario,
     );
     state = DigitalTwinSnapshot(
       horizonHours: hours,
       nodes: state.nodes,
       edges: state.edges,
       orders: orders,
+      scenario: state.scenario,
+    );
+  }
+
+  /// What-If Kriz Senaryosunu değiştirir; illerin tahmini stoklarını, kritik
+  /// durumlarını, ETA'ları ve otonom sevkiyat emirlerini dinamik yeniden hesaplar.
+  void setScenario(DigitalTwinScenario scenario) {
+    final freshNodes = DigitalTwinService.seedNodes();
+    final orders = DigitalTwinService.generateAutonomousOrders(
+      nodes: freshNodes,
+      edges: state.edges,
+      horizonHours: state.horizonHours,
+      scenario: scenario,
+    );
+    state = DigitalTwinSnapshot(
+      horizonHours: state.horizonHours,
+      nodes: freshNodes,
+      edges: state.edges,
+      orders: orders,
+      scenario: scenario,
     );
   }
 
@@ -265,6 +308,7 @@ class DigitalTwinNotifier extends StateNotifier<DigitalTwinSnapshot> {
       nodes: updatedNodes,
       edges: state.edges,
       orders: updatedOrders,
+      scenario: state.scenario,
     );
 
     _ref.read(auditLogProvider.notifier).record(
@@ -287,6 +331,7 @@ class DigitalTwinNotifier extends StateNotifier<DigitalTwinSnapshot> {
       nodes: state.nodes,
       edges: state.edges,
       orders: updatedOrders,
+      scenario: state.scenario,
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/constants/tr_provinces.dart';
 import '../../../core/security/audit_log.dart';
 import '../models/crisis_communication_models.dart';
 
@@ -12,16 +13,8 @@ class CrisisCommunicationNotifier
 
   final Ref _ref;
 
-  static const List<String> provinces = [
-    'Ankara',
-    'İstanbul',
-    'İzmir',
-    'Hatay',
-    'Gaziantep',
-    'Adana',
-    'Diyarbakır',
-    'Ulusal (81 İl)',
-  ];
+  /// En üstte `Ulusal (81 İl)` seçeneğiyle birlikte Türkiye'nin 81 ilinin tamamı.
+  static const List<String> provinces = kTrProvincesWithNational;
 
   static const List<String> bloodGroups = [
     '0 Rh-',
@@ -156,14 +149,12 @@ class CrisisCommunicationNotifier
     }
 
     final now = DateTime.now();
-    final provinceFactor = switch (state.selectedProvince) {
-      'Ulusal (81 İl)' => 4.0,
-      'İstanbul' => 2.2,
-      'Ankara' || 'İzmir' => 1.4,
-      _ => 1.0,
-    };
-    final estimatedReach =
-        (state.selectedUrgency.baseEstimatedReach * provinceFactor).round();
+    final urgencyMultiplier =
+        state.selectedUrgency.baseEstimatedReach / 24000.0;
+    final estimatedReach = estimateSmsReachForProvince(
+      state.selectedProvince,
+      urgencyMultiplier: urgencyMultiplier,
+    );
 
     final record = CrisisBroadcastRecord(
       id: 'KRZ-${now.millisecondsSinceEpoch.toString().substring(7)}',

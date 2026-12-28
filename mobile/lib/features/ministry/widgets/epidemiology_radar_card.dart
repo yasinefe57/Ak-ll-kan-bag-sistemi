@@ -187,10 +187,12 @@ class _EpidemiologyRadarCardState extends State<EpidemiologyRadarCard> {
                     SizedBox(
                       height: 36,
                       width: double.infinity,
-                      child: CustomPaint(
-                        painter: _EpidemiologySparklinePainter(
-                          values: item.weeklyTrend,
-                          color: _riskColor(item.riskLevel),
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _EpidemiologySparklinePainter(
+                            values: item.weeklyTrend,
+                            color: _riskColor(item.riskLevel),
+                          ),
                         ),
                       ),
                     ),

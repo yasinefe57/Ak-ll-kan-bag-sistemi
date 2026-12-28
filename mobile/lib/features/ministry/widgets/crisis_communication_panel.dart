@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/searchable_province_field.dart';
 import '../models/crisis_communication_models.dart';
 import '../services/crisis_communication_service.dart';
 
@@ -169,28 +170,17 @@ class _CrisisCommunicationPanelState
                   runSpacing: 10,
                   children: [
                     SizedBox(
-                      width: 185,
-                      child: DropdownButtonFormField<String>(
+                      width: 220,
+                      child: SearchableProvinceField(
                         key: const Key('crisis_province_dropdown'),
                         value: selectedProvince,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'İl / Bölge',
-                          isDense: true,
-                        ),
-                        items: [
-                          for (final p in CrisisCommunicationNotifier.provinces)
-                            DropdownMenuItem(
-                              value: p,
-                              child: Text(p, overflow: TextOverflow.ellipsis),
-                            ),
-                        ],
+                        labelText: 'İl / Bölge (81 İl)',
+                        includeNationalOption: true,
+                        isDense: true,
                         onChanged: (v) {
-                          if (v != null) {
-                            ref
-                                .read(crisisCommunicationProvider.notifier)
-                                .updateSelection(province: v);
-                          }
+                          ref
+                              .read(crisisCommunicationProvider.notifier)
+                              .updateSelection(province: v);
                         },
                       ),
                     ),

@@ -120,8 +120,10 @@ class RoiEconomyCard extends StatelessWidget {
             SizedBox(
               height: 118,
               width: double.infinity,
-              child: CustomPaint(
-                painter: _RoiBarTrendPainter(summary.monthlyTrend),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _RoiBarTrendPainter(summary.monthlyTrend),
+                ),
               ),
             ),
             const SizedBox(height: 6),

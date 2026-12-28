@@ -1,6 +1,7 @@
 param(
     [string]$FlutterBin = "C:\Users\yasin\Desktop\flutter\bin\flutter.bat",
-    [string]$DriveLetter = "Z:"
+    [string]$DriveLetter = "Z:",
+    [switch]$EnableDemoMode
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,8 +29,14 @@ try {
             }
         }
 
-        Write-Host "APK derleniyor (--no-tree-shake-icons ile tum Material ikonlar korunuyor)..."
-        & $FlutterBin build apk --release --no-tree-shake-icons
+        $buildArgs = @("build", "apk", "--release", "--no-tree-shake-icons")
+        if ($EnableDemoMode) {
+            $buildArgs += "--dart-define=ENABLE_DEMO_MODE=true"
+            Write-Host "APK derleniyor (Demo Rol Secici AKTIF, --no-tree-shake-icons)..."
+        } else {
+            Write-Host "APK derleniyor (--no-tree-shake-icons ile tum Material ikonlar korunuyor)..."
+        }
+        & $FlutterBin @buildArgs
         if ($LASTEXITCODE -ne 0) {
             throw "Flutter APK derlemesi basarisiz oldu (exit code: $LASTEXITCODE)"
         }

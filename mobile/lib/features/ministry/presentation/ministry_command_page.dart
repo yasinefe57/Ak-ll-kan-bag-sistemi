@@ -3,14 +3,25 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../core/constants/tr_provinces.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/data_sovereignty_badge.dart';
+import '../../../core/widgets/deferred_module_loader.dart';
+import '../../../core/widgets/searchable_province_field.dart';
+import '../../auth/models/auth_models.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../../blood_bank/models/blood_bank_models.dart';
+import '../../blood_bank/providers/blood_bank_provider.dart';
+import '../../blood_bank/widgets/stock_forecast_chart.dart';
 import '../../campaigns/models/campaign_models.dart';
 import '../../campaigns/providers/campaigns_provider.dart';
 import '../../hemovigilance/widgets/cold_chain_monitor_card.dart';
-import '../../hospital/widgets/iso15189_calibration_panel.dart';
-import '../../hospital/widgets/lookback_recall_panel.dart';
-import '../../hospital/widgets/resource_consumable_panel.dart';
+import '../../hospital/widgets/iso15189_calibration_panel.dart'
+    deferred as iso15189_lib;
+import '../../hospital/widgets/lookback_recall_panel.dart'
+    deferred as lookback_lib;
+import '../../hospital/widgets/resource_consumable_panel.dart'
+    deferred as resource_lib;
 import '../models/crisis_mode_models.dart';
 import '../models/ministry_models.dart';
 import '../providers/crisis_mode_provider.dart';
@@ -18,28 +29,30 @@ import '../providers/ministry_provider.dart';
 import '../services/roi_economy_service.dart';
 import '../widgets/asos_afad_bridge_card.dart';
 import '../widgets/bi_report_card.dart';
-import '../widgets/crisis_communication_panel.dart';
-import '../widgets/cross_border_bridge_panel.dart';
-import '../widgets/digital_twin_panel.dart';
-import '../widgets/disaster_recovery_panel.dart';
+import '../widgets/crisis_communication_panel.dart'
+    deferred as crisis_comms_lib;
+import '../widgets/cross_border_bridge_panel.dart'
+    deferred as cross_border_lib;
+import '../widgets/digital_twin_panel.dart' deferred as digital_twin_lib;
+import '../widgets/disaster_recovery_panel.dart' deferred as dr_lib;
 import '../widgets/donor_churn_card.dart';
-import '../widgets/epidemiology_radar_card.dart';
-import '../widgets/executive_dashboard_view.dart';
-import '../widgets/federated_learning_panel.dart';
-import '../widgets/irdp_rare_network_panel.dart';
+import '../widgets/epidemiology_radar_card.dart' deferred as epi_lib;
+import '../widgets/executive_dashboard_view.dart' deferred as exec_lib;
+import '../widgets/irdp_rare_network_panel.dart' deferred as irdp_lib;
 import '../widgets/lab_workload_card.dart';
 import '../widgets/live_transfer_tracker_card.dart';
+import '../widgets/national_crisis_dispatch_panel.dart';
 import '../widgets/roi_economy_card.dart';
-import '../widgets/siem_zerotrust_panel.dart';
+import '../widgets/siem_zerotrust_panel.dart' deferred as siem_lib;
 import '../widgets/system_health_panel.dart';
 import '../widgets/what_if_crisis_simulator_card.dart';
 
 enum _MinistryViewMode {
   operational('Operasyonel Komuta'),
+  stockForecast('AI Stok Tahmini'),
   epidemiology('Halk Sağlığı Radarı'),
   executive('Üst Yönetim Özeti'),
   digitalTwin('Dijital İkiz'),
-  federatedLearning('Federe AI'),
   irdpNetwork('IRDP / Nadir Ağ'),
   lookbackRecall('Lookback / Recall'),
   siemSecurity('SIEM & Zero-Trust'),
@@ -59,7 +72,12 @@ enum _MinistryViewMode {
 /// - Mobil kan bağış aracı (Kan Otobüsü) rota ve yoğunluk yönetimi
 /// - Faz V2-10: ROI, 112 ASOS/AFAD, Epidemiyoloji Radarı ve Executive View
 class MinistryCommandPage extends ConsumerStatefulWidget {
-  const MinistryCommandPage({super.key});
+  const MinistryCommandPage({
+    super.key,
+    this.onOpenStockAnalytics,
+  });
+
+  final VoidCallback? onOpenStockAnalytics;
 
   @override
   ConsumerState<MinistryCommandPage> createState() =>
@@ -68,6 +86,8 @@ class MinistryCommandPage extends ConsumerStatefulWidget {
 
 class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
   _MinistryViewMode _viewMode = _MinistryViewMode.operational;
+  String _selectedProvinceFilter = kNationalAllProvincesOption;
+  bool _showAll81Provinces = false;
 
   Color _heatColor(ProvinceStockStatus p) {
     if (p.isCritical) return AppTheme.primaryRed;
@@ -329,11 +349,15 @@ class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
   }
 
   @override
-  @override
   Widget build(BuildContext context) {
     final state = ref.watch(ministryCommandProvider);
     final crisis = ref.watch(crisisModeProvider);
     final campaigns = ref.watch(campaignsProvider);
+    final bloodState = ref.watch(bloodBankProvider);
+    final stocks = bloodState.stocks;
+    final currentRole =
+        ref.watch(authProvider.select((s) => s.user?.role ?? AuthRole.admin));
+    final actorRole = currentRole.isMinistry ? 'ministry' : currentRole.apiValue;
     final sortedProvinces = [...state.provinces]
       ..sort((a, b) => a.fillPercent.compareTo(b.fillPercent));
     final roiSummary = RoiEconomyService.computeSummary();
@@ -401,7 +425,9 @@ class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
                   spacing: 10,
                   runSpacing: 10,
                   children: [
-                    _kpi('Ulusal Ortalama', '%${state.nationalAverageFill}'),
+                    _kpi('Ulusal Ortalama', '%${bloodState.averageFillPercent}'),
+                    _kpi('Toplam Stok', '${bloodState.totalAvailableUnits} Ünite'),
+                    _kpi('Kritik Kan Grubu', '${bloodState.criticalCount} Grup'),
                     _kpi('Kritik İl', '${state.criticalProvinceCount} İl'),
                     _kpi('Aktif Kan Otobüsü', '${state.activeBusCount} Araç'),
                     _kpi('Günlük Bağış', '${state.totalDailyDonations} Ünite'),
@@ -507,55 +533,102 @@ class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
           ),
           const SizedBox(height: 14),
 
-          if (_viewMode == _MinistryViewMode.executive) ...[
-            ExecutiveDashboardView(
-              provinces: state.provinces,
-              roiSummary: roiSummary,
+          if (_viewMode == _MinistryViewMode.stockForecast) ...[
+            StockForecastSection(
+              stocks: stocks,
+              actorRole: actorRole,
+            ),
+          ] else if (_viewMode == _MinistryViewMode.executive) ...[
+            DeferredModuleLoader(
+              moduleKey: 'ministry_executive',
+              loadLibrary: exec_lib.loadLibrary,
+              builder: (_) => exec_lib.ExecutiveDashboardView(
+                provinces: state.provinces,
+                roiSummary: roiSummary,
+              ),
             ),
           ] else if (_viewMode == _MinistryViewMode.epidemiology) ...[
-            const EpidemiologyRadarCard(),
+            DeferredModuleLoader(
+              moduleKey: 'ministry_epidemiology',
+              loadLibrary: epi_lib.loadLibrary,
+              builder: (_) => epi_lib.EpidemiologyRadarCard(),
+            ),
             const SizedBox(height: 12),
             const DataSovereigntyBadge(),
           ] else if (_viewMode == _MinistryViewMode.digitalTwin) ...[
-            const DigitalTwinPanel(),
-          ] else if (_viewMode == _MinistryViewMode.federatedLearning) ...[
-            const FederatedLearningPanel(),
+            DeferredModuleLoader(
+              moduleKey: 'ministry_digital_twin',
+              loadLibrary: digital_twin_lib.loadLibrary,
+              builder: (_) => digital_twin_lib.DigitalTwinPanel(),
+            ),
           ] else if (_viewMode == _MinistryViewMode.irdpNetwork) ...[
-            const IrdpRareNetworkPanel(
-              actorRole: 'ministry',
-              requestingHospital: 'Ulusal Komuta Merkezi',
+            DeferredModuleLoader(
+              moduleKey: 'ministry_irdp',
+              loadLibrary: irdp_lib.loadLibrary,
+              builder: (_) => irdp_lib.IrdpRareNetworkPanel(
+                actorRole: 'ministry',
+                requestingHospital: 'Ulusal Komuta Merkezi',
+              ),
             ),
           ] else if (_viewMode == _MinistryViewMode.lookbackRecall) ...[
-            const LookbackRecallPanel(
-              actorRole: 'ministry',
-              actorName: 'Ulusal Komuta Merkezi',
+            DeferredModuleLoader(
+              moduleKey: 'ministry_lookback',
+              loadLibrary: lookback_lib.loadLibrary,
+              builder: (_) => lookback_lib.LookbackRecallPanel(
+                actorRole: 'ministry',
+                actorName: 'Ulusal Komuta Merkezi',
+              ),
             ),
           ] else if (_viewMode == _MinistryViewMode.siemSecurity) ...[
-            const SiemZeroTrustPanel(),
+            DeferredModuleLoader(
+              moduleKey: 'ministry_siem',
+              loadLibrary: siem_lib.loadLibrary,
+              builder: (_) => siem_lib.SiemZeroTrustPanel(),
+            ),
           ] else if (_viewMode == _MinistryViewMode.resources) ...[
-            const ResourceConsumablePanel(
-              actorRole: 'ministry',
-              actorName: 'Ulusal Komuta Merkezi',
+            DeferredModuleLoader(
+              moduleKey: 'ministry_resources',
+              loadLibrary: resource_lib.loadLibrary,
+              builder: (_) => resource_lib.ResourceConsumablePanel(
+                actorRole: 'ministry',
+                actorName: 'Ulusal Komuta Merkezi',
+              ),
             ),
           ] else if (_viewMode == _MinistryViewMode.iso15189) ...[
-            const Iso15189CalibrationPanel(
-              actorRole: 'ministry',
-              actorName: 'Ulusal Komuta Merkezi',
+            DeferredModuleLoader(
+              moduleKey: 'ministry_iso15189',
+              loadLibrary: iso15189_lib.loadLibrary,
+              builder: (_) => iso15189_lib.Iso15189CalibrationPanel(
+                actorRole: 'ministry',
+                actorName: 'Ulusal Komuta Merkezi',
+              ),
             ),
           ] else if (_viewMode == _MinistryViewMode.disasterRecovery) ...[
-            const DisasterRecoveryPanel(
-              actorRole: 'ministry',
-              actorName: 'Ulusal Komuta Merkezi',
+            DeferredModuleLoader(
+              moduleKey: 'ministry_dr',
+              loadLibrary: dr_lib.loadLibrary,
+              builder: (_) => dr_lib.DisasterRecoveryPanel(
+                actorRole: 'ministry',
+                actorName: 'Ulusal Komuta Merkezi',
+              ),
             ),
           ] else if (_viewMode == _MinistryViewMode.crisisComms) ...[
-            const CrisisCommunicationPanel(
-              actorRole: 'ministry',
-              actorName: 'Ulusal Komuta Merkezi',
+            DeferredModuleLoader(
+              moduleKey: 'ministry_crisis_comms',
+              loadLibrary: crisis_comms_lib.loadLibrary,
+              builder: (_) => crisis_comms_lib.CrisisCommunicationPanel(
+                actorRole: 'ministry',
+                actorName: 'Ulusal Komuta Merkezi',
+              ),
             ),
           ] else if (_viewMode == _MinistryViewMode.crossBorderBridge) ...[
-            const CrossBorderBridgePanel(
-              actorRole: 'ministry',
-              actorName: 'Ulusal Komuta Merkezi',
+            DeferredModuleLoader(
+              moduleKey: 'ministry_cross_border',
+              loadLibrary: cross_border_lib.loadLibrary,
+              builder: (_) => cross_border_lib.CrossBorderBridgePanel(
+                actorRole: 'ministry',
+                actorName: 'Ulusal Komuta Merkezi',
+              ),
             ),
           ] else ...[
           if (state.lastAlertMessage != null) ...[
@@ -589,6 +662,111 @@ class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
             ),
           ],
 
+          const SizedBox(height: 18),
+          // 8 Kan Grubu Gerçek Stok Özet Şeridi (bloodBankProvider ile senkronize)
+          Card(
+            key: const Key('ministry_command_stock_summary_card'),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.bloodtype_outlined,
+                        color: AppTheme.primaryRed,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Ulusal Kan Grubu Stok Özeti (8 Grup)',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.darkNavy,
+                          ),
+                        ),
+                      ),
+                      if (widget.onOpenStockAnalytics != null)
+                        TextButton.icon(
+                          key: const Key('ministry_command_open_stock_btn'),
+                          onPressed: widget.onOpenStockAnalytics,
+                          icon: const Icon(Icons.analytics_outlined, size: 17),
+                          label: const Text('Stok & AI Analiz'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final s in stocks)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: s.level == BloodStockLevel.critical
+                                ? const Color(0xFFFDECEE)
+                                : s.level == BloodStockLevel.low
+                                    ? const Color(0xFFFEF3C7)
+                                    : const Color(0xFFECFDF3),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: (s.level == BloodStockLevel.critical
+                                      ? AppTheme.primaryRed
+                                      : s.level == BloodStockLevel.low
+                                          ? AppTheme.warningAmber
+                                          : AppTheme.successGreen)
+                                  .withOpacity(0.35),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                s.bloodGroup,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                  color: s.level == BloodStockLevel.critical
+                                      ? AppTheme.primaryRed
+                                      : s.level == BloodStockLevel.low
+                                          ? AppTheme.warningAmber
+                                          : AppTheme.successGreen,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '%${s.fillPercent} • ${s.availableUnits} ün.',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.darkNavy,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          // Ulusal Kriz Masası & Bölgeler Arası Kan Sevkiyatı
+          const NationalCrisisDispatchPanel(),
+          const SizedBox(height: 14),
+          // 7–14 Günlük Yapay Zeka Stok Tükenme Tahmini (Yalnızca Bakanlık Portalı)
+          StockForecastSection(
+            stocks: stocks,
+            actorRole: actorRole,
+          ),
           const SizedBox(height: 18),
           const Text(
             'İl Bazlı Kan Stoku Isı Haritası',
@@ -671,6 +849,37 @@ class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
             ),
           ),
           const SizedBox(height: 14),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '81 İl Stok Durumu & Kritik Alarm Yönetimi',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (_selectedProvinceFilter == kNationalAllProvincesOption)
+                TextButton(
+                  onPressed: () => setState(
+                    () => _showAll81Provinces = !_showAll81Provinces,
+                  ),
+                  child: Text(
+                    _showAll81Provinces
+                        ? 'Öncelikli 12 İli Göster'
+                        : '81 İlin Tamamını Göster',
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SearchableProvinceField(
+            key: const Key('ministry_command_province_filter'),
+            value: _selectedProvinceFilter,
+            labelText: 'İl Filtrele / Ara (81 İl)',
+            includeNationalOption: true,
+            isDense: true,
+            onChanged: (v) => setState(() => _selectedProvinceFilter = v),
+          ),
+          const SizedBox(height: 12),
 
           // İl Stok Kartları & Kritik Alarm Tetikleme
           LayoutBuilder(
@@ -681,11 +890,21 @@ class _MinistryCommandPageState extends ConsumerState<MinistryCommandPage> {
                       ? 2
                       : 1;
               final w = (box.maxWidth - (cols - 1) * 10) / cols;
+              final visibleProvinces =
+                  _selectedProvinceFilter != kNationalAllProvincesOption
+                      ? sortedProvinces
+                          .where(
+                            (p) => p.provinceName == _selectedProvinceFilter,
+                          )
+                          .toList()
+                      : (_showAll81Provinces
+                          ? sortedProvinces
+                          : sortedProvinces.take(12).toList());
               return Wrap(
                 spacing: 10,
                 runSpacing: 10,
                 children: [
-                  for (final p in sortedProvinces)
+                  for (final p in visibleProvinces)
                     SizedBox(
                       width: w,
                       child: Card(

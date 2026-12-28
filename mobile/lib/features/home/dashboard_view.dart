@@ -31,7 +31,7 @@ BoxDecoration _panel([double radius = 18]) => BoxDecoration(
       borderRadius: BorderRadius.circular(radius),
       boxShadow: const [
         BoxShadow(
-            color: Color(0x123D0A14), blurRadius: 18, offset: Offset(0, 6)),
+            color: Color(0x123D0A14), blurRadius: 10, offset: Offset(0, 4)),
       ],
     );
 
@@ -128,13 +128,17 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
       ref,
       centerName: item.title,
       approximateArea: item.approximateArea,
+      distanceKm: item.distanceKm,
+      centerLatitude: item.latitude,
+      centerLongitude: item.longitude,
+      onNavigateToActiveAppointment: widget.onShowHistory,
     );
     if (booked == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppTheme.successGreen,
         content: Text(
-          'Randevunuz onaylandı (${booked.code}): ${booked.centerName} • ${booked.timeSlot}',
+          'Randevunuz oluşturuldu (${booked.code}): ${booked.centerName} • ${booked.timeSlot} (${booked.status.label})',
         ),
       ),
     );
@@ -263,10 +267,10 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
           ),
           const SizedBox(height: 12),
           _InfoTile(
-            icon: Icons.bar_chart_rounded,
-            title: 'Kan Stok Durumu',
+            icon: Icons.menu_book_outlined,
+            title: 'Bağış Rehberi & İhtiyaç',
             subtitle:
-                '$criticalStockCount kan grubunda kritik seviye • Stok & Uyumluluk',
+                '$criticalStockCount kan grubunda acil ihtiyaç • Uyumluluk & Rehber',
             onTap: widget.onShowBloodStock,
           ),
           const SizedBox(height: 12),
@@ -576,9 +580,9 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
         onTap: widget.onShowHealthRecord,
       ),
       (
-        icon: Icons.bar_chart_rounded,
-        title: 'Kan Stokları',
-        subtitle: 'Stok & uyumluluk',
+        icon: Icons.menu_book_outlined,
+        title: 'Bağış Rehberi',
+        subtitle: 'İhtiyaç & uyumluluk',
         onTap: widget.onShowBloodStock,
       ),
       (

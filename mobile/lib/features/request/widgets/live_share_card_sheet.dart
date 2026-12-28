@@ -164,11 +164,11 @@ class _LiveShareCardSheetState extends ConsumerState<_LiveShareCardSheet> {
                             : const [Color(0xFF7F0B20), Color(0xFF2B040C)],
                       ),
                       borderRadius: BorderRadius.circular(22),
-                      boxShadow: [
+                      boxShadow: const [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.18),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
+                          color: Color(0x26000000),
+                          blurRadius: 10,
+                          offset: Offset(0, 4),
                         ),
                       ],
                     ),

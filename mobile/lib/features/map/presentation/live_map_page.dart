@@ -35,6 +35,7 @@ class LiveMapPage extends ConsumerStatefulWidget {
 
 class _LiveMapPageState extends ConsumerState<LiveMapPage> {
   final MapController _mapController = MapController();
+  bool _showInlineCenterQueue = false;
 
   @override
   void initState() {
@@ -196,52 +197,108 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
                     AppSpacing.md,
                     0,
                     AppSpacing.md,
-                    8,
+                    10,
                   ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      key: const Key('map_open_center_queue_btn'),
-                      onPressed: () {
-                        showModalBottomSheet<void>(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.white,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.vertical(
-                              top: Radius.circular(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          key: const Key('map_open_center_queue_btn'),
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => setState(
+                            () => _showInlineCenterQueue =
+                                !_showInlineCenterQueue,
+                          ),
+                          child: Container(
+                            constraints: const BoxConstraints(
+                              minHeight: AppSpacing.minTouchTarget,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: _showInlineCenterQueue
+                                    ? AppTheme.primaryRed
+                                    : const Color(0xFFF5B7BF),
+                              ),
+                              color: _showInlineCenterQueue
+                                  ? const Color(0xFFFFF5F6)
+                                  : Colors.white,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryRed.withOpacity(0.1),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(
+                                    Icons.confirmation_number_outlined,
+                                    color: AppTheme.primaryRed,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Canlı Merkez Yoğunluğu & Online Sıra',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5,
+                                          color: AppTheme.darkNavy,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Anlık bekleme sürelerini gör ve tek dokunuşla online sıra al',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: AppTheme.slateMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  _showInlineCenterQueue
+                                      ? Icons.keyboard_arrow_up_rounded
+                                      : Icons.keyboard_arrow_down_rounded,
+                                  color: AppTheme.primaryRed,
+                                ),
+                              ],
                             ),
                           ),
-                          builder: (_) => const SafeArea(
-                            child: SingleChildScrollView(
-                              padding: EdgeInsets.all(16),
-                              child: CenterQueuePanel(),
-                            ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(
-                        Icons.confirmation_number_outlined,
-                        color: AppTheme.primaryRed,
+                        ),
                       ),
-                      label: const Text(
-                        'Canlı Merkez Yoğunluğu & Online Sıra Al',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
+                      if (_showInlineCenterQueue) ...[
+                        const SizedBox(height: 10),
+                        const CenterQueuePanel(),
+                      ],
+                    ],
                   ),
                 ),
               ),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: SizedBox(
-                      height: mapHeight,
-                      child: Stack(
-                        children: [
-                          FlutterMap(
+                  child: RepaintBoundary(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: SizedBox(
+                        height: mapHeight,
+                        child: Stack(
+                          children: [
+                            FlutterMap(
                             mapController: _mapController,
                             options: MapOptions(
                               initialCenter: center,
@@ -339,6 +396,7 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
                     ),
                   ),
                 ),
+              ),
               ),
               if (crisisActive && activeBuses.isNotEmpty)
                 SliverToBoxAdapter(

@@ -366,7 +366,8 @@ void main() {
           findsNothing,
         );
 
-        // Aktif Talepler sayfasında Doğrulanmış Kurumsal Talep rozeti ve Şüpheli Bildir butonu görünür
+        // Aktif Talepler sayfasında Doğrulanmış Kurumsal Talep rozeti ve Randevu/Paylaş aksiyonları görünür;
+        // Şüpheli Talep Bildir butonu kaldırılmıştır.
         await tester.pumpWidget(
           ProviderScope(
             child: MaterialApp(
@@ -379,7 +380,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Doğrulanmış Kurumsal Talep'), findsWidgets);
-        expect(find.text('Şüpheli Talep Bildir'), findsWidgets);
+        expect(find.text('Bağış İçin Randevu Al'), findsWidgets);
+        expect(find.text('Canlı Paylaş'), findsWidgets);
+        expect(find.text('Şüpheli Talep Bildir'), findsNothing);
       },
     );
   });

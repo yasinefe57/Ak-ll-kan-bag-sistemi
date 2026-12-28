@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -185,6 +186,32 @@ def require_roles(*allowed_roles: UserRole) -> Callable[..., AuthenticatedUser]:
     return _checker
 
 
+_DANGEROUS_HTML_RE = re.compile(
+    r"<\s*/?\s*(script|iframe|object|embed|svg|style|img|form)\b|javascript:|on\w+\s*=",
+    re.IGNORECASE,
+)
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_TCKN_RE = re.compile(r"\b[1-9]\d{10}\b")
+_TR_PHONE_RE = re.compile(r"(?:\+?90\s*|0)?5\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}\b")
+
+
+def sanitize_text_input(raw: str, *, field_name: str = "alan") -> str:
+    """Kullanıcı metin girdilerini XSS/enjeksiyon ve kontrol karakterlerine karşı doğrular."""
+    cleaned = _CONTROL_CHAR_RE.sub("", raw).strip()
+    if _DANGEROUS_HTML_RE.search(cleaned) or "<" in cleaned or ">" in cleaned:
+        raise ValueError(
+            f"{field_name} alanında geçersiz karakter veya HTML/betik ifadesi kullanılamaz."
+        )
+    return cleaned
+
+
+def mask_sensitive_text(text: str) -> str:
+    """Log veya denetim metinlerindeki T.C. Kimlik ve telefon numaralarını KVKK uyumlu maskeler."""
+    masked = _TCKN_RE.sub(lambda m: f"{m.group(0)[:2]}*******{m.group(0)[-2:]}", text)
+    masked = _TR_PHONE_RE.sub("05** *** ** **", masked)
+    return masked
+
+
 def mask_email(raw_email: str) -> str:
     """KVKK uyumlu e-posta maskelemesi: 'ahmet@ornek.com' -> 'a***@ornek.com'."""
     cleaned = raw_email.strip()
@@ -241,17 +268,39 @@ class SlidingWindowRateLimiter:
 
 
 class AccountLockoutTracker:
-    """Hesap bazlı brute-force koruması (hatalı giriş kilitlemesi)."""
+    """Hesap bazlı brute-force koruması (hatalı giriş kilitlemesi, sınırlı bellekli)."""
 
-    def __init__(self, max_failures: int = 5, lockout_seconds: int = 900) -> None:
+    def __init__(
+        self,
+        max_failures: int = 5,
+        lockout_seconds: int = 900,
+        max_keys: int = 10_000,
+    ) -> None:
         self.max_failures = max_failures
         self.lockout_seconds = lockout_seconds
+        self.max_keys = max_keys
         self._failures: dict[str, deque[float]] = defaultdict(deque)
         self._locked_until: dict[str, float] = {}
 
     def reset(self) -> None:
         self._failures.clear()
         self._locked_until.clear()
+
+    def _prune_expired(self, now: float) -> None:
+        cutoff = now - self.lockout_seconds
+        expired_locks = [k for k, until in self._locked_until.items() if until <= now]
+        for k in expired_locks:
+            del self._locked_until[k]
+        stale_failures = [
+            k for k, q in self._failures.items() if not q or q[-1] <= cutoff
+        ]
+        for k in stale_failures:
+            del self._failures[k]
+        if len(self._failures) >= self.max_keys:
+            oldest = next(iter(self._failures), None)
+            if oldest is not None:
+                del self._failures[oldest]
+                self._locked_until.pop(oldest, None)
 
     def check_locked(self, account_key: str) -> None:
         now = time.monotonic()
@@ -270,6 +319,8 @@ class AccountLockoutTracker:
 
     def record_failure(self, account_key: str) -> None:
         now = time.monotonic()
+        if len(self._failures) >= self.max_keys and account_key not in self._failures:
+            self._prune_expired(now)
         cutoff = now - self.lockout_seconds
         bucket = self._failures[account_key]
         while bucket and bucket[0] <= cutoff:
@@ -285,6 +336,8 @@ class AccountLockoutTracker:
 
 auth_rate_limiter = SlidingWindowRateLimiter(max_requests=10, window_seconds=60)
 request_rate_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
+read_rate_limiter = SlidingWindowRateLimiter(max_requests=60, window_seconds=60)
+sensitive_action_rate_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
 account_lockout = AccountLockoutTracker(max_failures=5, lockout_seconds=900)
 
 

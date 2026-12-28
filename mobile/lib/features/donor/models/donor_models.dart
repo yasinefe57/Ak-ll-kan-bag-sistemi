@@ -82,6 +82,9 @@ class DonorProfileSummary {
     required this.totalDonations,
     required this.emergencyDonations,
     this.lastDonationDate,
+    this.trustScore = 100,
+    this.noShowCount = 0,
+    this.restrictedUntil,
   });
 
   final String donorName;
@@ -90,6 +93,20 @@ class DonorProfileSummary {
   final int totalDonations;
   final int emergencyDonations;
   final DateTime? lastDonationDate;
+
+  /// Güven puanı (Başlangıç: 100, her gelmeme durumunda -25).
+  final int trustScore;
+
+  /// İptal etmeden randevuya gelmeme (no-show) sayısı.
+  final int noShowCount;
+
+  /// Üst üste 2 no-show sonrası 15 günlük online randevu kısıtlama bitiş tarihi.
+  final DateTime? restrictedUntil;
+
+  bool isOnlineAppointmentRestricted({DateTime? now}) =>
+      noShowCount >= 2 ||
+      (restrictedUntil != null &&
+          restrictedUntil!.isAfter(now ?? DateTime.now()));
 
   int get requiredCooldownDays => gender.cooldownDays;
 
@@ -172,6 +189,10 @@ class DonorProfileSummary {
     int? totalDonations,
     int? emergencyDonations,
     DateTime? lastDonationDate,
+    int? trustScore,
+    int? noShowCount,
+    DateTime? restrictedUntil,
+    bool clearRestriction = false,
   }) {
     return DonorProfileSummary(
       donorName: donorName ?? this.donorName,
@@ -180,6 +201,10 @@ class DonorProfileSummary {
       totalDonations: totalDonations ?? this.totalDonations,
       emergencyDonations: emergencyDonations ?? this.emergencyDonations,
       lastDonationDate: lastDonationDate ?? this.lastDonationDate,
+      trustScore: trustScore ?? this.trustScore,
+      noShowCount: noShowCount ?? this.noShowCount,
+      restrictedUntil:
+          clearRestriction ? null : (restrictedUntil ?? this.restrictedUntil),
     );
   }
 }

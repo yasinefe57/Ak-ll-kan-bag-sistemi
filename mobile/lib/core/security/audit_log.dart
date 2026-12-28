@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'input_sanitizer.dart';
 import 'privacy_masker.dart';
 
 /// Güvenlik ve anti-spam süreçlerinde kaydedilen denetim aksiyonları.
@@ -109,9 +110,25 @@ enum AuditAction {
     'FEDERE_EGITIM_TURU',
     'Federe Öğrenme Eğitim Turu Tamamlandı',
   ),
+  rareBloodEscalationSubmitted(
+    'NADIR_KAN_ESKALASYON',
+    'Bakanlığa Nadir Kan Eskalasyon Bildirimi Gönderildi',
+  ),
+  rareBloodEscalationForwardedToIrdp(
+    'NADIR_KAN_IRDP_YONLENDIRME',
+    'Ulusal Stokta Yok — Uluslararası Nadir Kan Ağına Yönlendirildi',
+  ),
   irdpCrossBorderRequested(
     'IRDP_NADIR_KAN_TALEBI',
     'IRDP/WHO Sınır Ötesi Nadir Kan Talebi Oluşturuldu',
+  ),
+  irdpRequestStatusAdvanced(
+    'IRDP_SEVK_DURUM_GUNCELLEME',
+    'IRDP Sınır Ötesi Talep / Sevk Durumu Güncellendi',
+  ),
+  irdpAccessDenied(
+    'IRDP_YETKISIZ_ERISIM',
+    'Yetkisiz Uluslararası Nadir Kan Ağı Erişimi Engellendi',
   ),
   lookbackRecallInitiated(
     'LOOKBACK_RECALL_BASLATILDI',
@@ -192,6 +209,22 @@ enum AuditAction {
   crossBorderCustomsAdvanced(
     'SINIR_OTESI_GUMRUK_ADIMI',
     'Sınır Ötesi Gümrük Hızlı Geçiş Evrak Durumu Güncellendi',
+  ),
+  stockInboundRecorded(
+    'STOK_GIRISI_KABUL',
+    'Hastane Kan Bankası Kontrollü Stok Girişi (Kabul)',
+  ),
+  stockOutboundRecorded(
+    'STOK_CIKISI_DUSUM',
+    'Hastane Kan Bankası Kontrollü Stok Çıkışı (Düşüm)',
+  ),
+  nationalDispatchOrdered(
+    'ULUSAL_SEVKIYAT_EMRI',
+    'Ulusal Kriz Masası Bölgeler Arası Sevkiyat Emri',
+  ),
+  disasterMobilizationTriggered(
+    'AFET_KIRMIZI_ALARM_MOBILIZASYON',
+    'Afet / Kırmızı Alarm Toplu Çağrı ve Komşu İl Mobilizasyonu',
   );
 
   const AuditAction(this.code, this.label);
@@ -226,6 +259,8 @@ class AuditLogEntry {
 class AuditLogNotifier extends StateNotifier<List<AuditLogEntry>> {
   AuditLogNotifier() : super(const []);
 
+  static const int maxEntries = 500;
+
   void record({
     required AuditAction action,
     required String actorName,
@@ -238,16 +273,21 @@ class AuditLogNotifier extends StateNotifier<List<AuditLogEntry>> {
     final maskedActor = actorRole == 'system'
         ? 'Sistem (Otomatik)'
         : PrivacyMasker.maskName(actorName);
+    final safeTarget = InputSanitizer.sanitizeText(targetId, maxLength: 64);
+    final safeDetail = InputSanitizer.maskSensitiveInText(
+      InputSanitizer.sanitizeText(detail, maxLength: 320),
+    );
     final entry = AuditLogEntry(
       id: 'aud-${now.microsecondsSinceEpoch}-${state.length + 1}',
       timestamp: now,
       action: action,
       actorLabel: maskedActor,
       actorRole: actorRole,
-      targetId: targetId,
-      detail: detail,
+      targetId: safeTarget,
+      detail: safeDetail,
     );
-    state = [entry, ...state];
+    final next = [entry, ...state];
+    state = next.length > maxEntries ? next.sublist(0, maxEntries) : next;
   }
 
   void clear() {

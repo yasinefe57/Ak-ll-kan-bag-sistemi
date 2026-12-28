@@ -12,6 +12,7 @@ class HospitalPortalState {
     required this.stocks,
     required this.fefoInventory,
     required this.nearbyHospitals,
+    this.stockMovements = const [],
   });
 
   final String hospitalName;
@@ -19,6 +20,7 @@ class HospitalPortalState {
   final List<HospitalStockItem> stocks;
   final List<HospitalFefoUnit> fefoInventory;
   final List<NearbyHospitalDemand> nearbyHospitals;
+  final List<HospitalStockMovementLog> stockMovements;
 
   int get pendingCrossMatchCount => orders
       .where((o) => o.crossMatchStatus == CrossMatchStatus.pending)
@@ -47,6 +49,7 @@ class HospitalPortalState {
     List<HospitalStockItem>? stocks,
     List<HospitalFefoUnit>? fefoInventory,
     List<NearbyHospitalDemand>? nearbyHospitals,
+    List<HospitalStockMovementLog>? stockMovements,
   }) {
     return HospitalPortalState(
       hospitalName: hospitalName,
@@ -54,6 +57,7 @@ class HospitalPortalState {
       stocks: stocks ?? this.stocks,
       fefoInventory: fefoInventory ?? this.fefoInventory,
       nearbyHospitals: nearbyHospitals ?? this.nearbyHospitals,
+      stockMovements: stockMovements ?? this.stockMovements,
     );
   }
 }
@@ -237,6 +241,45 @@ class HospitalPortalNotifier extends StateNotifier<HospitalPortalState> {
           neededUnits: 4,
         ),
       ],
+      stockMovements: [
+        HospitalStockMovementLog(
+          id: 'mov-init-1',
+          timestamp: now.subtract(const Duration(minutes: 38)),
+          doctorName: 'Uzm. Dr. Ayşe Karahan',
+          bloodGroup: '0-',
+          type: StockMovementType.inbound,
+          units: 2,
+          dinBarcode: Isbt128Service.generate(
+            centerCode: '3401',
+            collectedAt: now.subtract(const Duration(days: 2)),
+            sequence: 10841,
+            bloodGroup: '0-',
+          ).dinWithCheck,
+          expiryDate: now.add(const Duration(days: 40)),
+          inboundSource: StockInboundSource.kizilayShipment,
+          justification: 'Kızılay Sevkiyatı • SKT: '
+              '${now.add(const Duration(days: 40)).day.toString().padLeft(2, '0')}.'
+              '${now.add(const Duration(days: 40)).month.toString().padLeft(2, '0')}.'
+              '${now.add(const Duration(days: 40)).year}',
+        ),
+        HospitalStockMovementLog(
+          id: 'mov-init-2',
+          timestamp: now.subtract(const Duration(hours: 2, minutes: 15)),
+          doctorName: 'Op. Dr. Mehmet Yılmaz',
+          bloodGroup: 'A+',
+          type: StockMovementType.outbound,
+          units: 1,
+          dinBarcode: Isbt128Service.generate(
+            centerCode: '3401',
+            collectedAt: now.subtract(const Duration(days: 12)),
+            sequence: 10519,
+            bloodGroup: 'A+',
+          ).dinWithCheck,
+          outboundReason: StockOutboundReason.patientTransfusion,
+          patientProtocolNo: 'PRT-2026-8395',
+          justification: 'Hasta Transfüzyonu • Protokol No: PRT-2026-8395',
+        ),
+      ],
     );
   }
 
@@ -301,8 +344,105 @@ class HospitalPortalNotifier extends StateNotifier<HospitalPortalState> {
     return true;
   }
 
-  /// Hastane içi stok miktarını günceller (+/- ünite).
-  void adjustStock(String bloodGroup, int delta) {
+  /// Kontrollü kan bankası stok hareketi (Kabul veya Düşüm) kaydeder.
+  /// Doğrudan rastgele sayı artırma/azaltma yerine zorunlu belge, ISBT 128 DIN
+  /// barkodu ve gerekçe doğrulaması yapar; silinemez denetim izi kaydı ekler.
+  HospitalStockMovementLog recordStockMovement({
+    required String bloodGroup,
+    required StockMovementType type,
+    required int units,
+    required String doctorName,
+    required String dinBarcode,
+    StockInboundSource? inboundSource,
+    DateTime? expiryDate,
+    StockOutboundReason? outboundReason,
+    String? patientProtocolNo,
+    String? targetHospital,
+    String? disposalNote,
+  }) {
+    if (units <= 0) {
+      throw ArgumentError('Ünite sayısı en az 1 olmalıdır.');
+    }
+
+    final cleanDin = dinBarcode.trim().toUpperCase();
+    if (cleanDin.isEmpty) {
+      throw ArgumentError('ISBT 128 DIN Barkod No zorunludur.');
+    }
+
+    final currentStock =
+        state.stocks.where((s) => s.bloodGroup == bloodGroup).firstOrNull;
+    if (currentStock == null) {
+      throw ArgumentError('Geçersiz kan grubu: $bloodGroup');
+    }
+
+    late final String justification;
+    if (type == StockMovementType.inbound) {
+      if (inboundSource == null) {
+        throw ArgumentError('Stok girişi için kaynak seçimi zorunludur.');
+      }
+      if (expiryDate == null) {
+        throw ArgumentError('Stok girişi için Son Kullanma Tarihi zorunludur.');
+      }
+      final sktText =
+          '${expiryDate.day.toString().padLeft(2, '0')}.${expiryDate.month.toString().padLeft(2, '0')}.${expiryDate.year}';
+      justification = '${inboundSource.label} • SKT: $sktText';
+    } else {
+      if (units > currentStock.availableUnits) {
+        throw ArgumentError(
+          'Yetersiz stok: $bloodGroup grubunda mevcut ${currentStock.availableUnits} ünite var.',
+        );
+      }
+      if (outboundReason == null) {
+        throw ArgumentError('Stok çıkışı için gerekçe seçimi zorunludur.');
+      }
+      switch (outboundReason) {
+        case StockOutboundReason.patientTransfusion:
+          final protocol = (patientProtocolNo ?? '').trim().toUpperCase();
+          if (protocol.isEmpty) {
+            throw ArgumentError(
+              'Hasta Transfüzyonu için Hasta Protokol No zorunludur.',
+            );
+          }
+          justification = '${outboundReason.label} • Protokol No: $protocol';
+        case StockOutboundReason.interInstitutionalTransfer:
+          final hospital = (targetHospital ?? '').trim();
+          if (hospital.isEmpty) {
+            throw ArgumentError(
+              'Kurumlar Arası Transfer için Hedef Hastane seçimi zorunludur.',
+            );
+          }
+          justification = '${outboundReason.label} • Hedef: $hospital';
+        case StockOutboundReason.expiredDisposal:
+          final note = (disposalNote ?? '').trim();
+          if (note.isEmpty) {
+            throw ArgumentError(
+              'Miadı Dolmuş Fire/İmha için İmha Tutanak Notu zorunludur.',
+            );
+          }
+          justification = '${outboundReason.label} • Tutanak: $note';
+      }
+    }
+
+    final now = DateTime.now();
+    final delta = type == StockMovementType.inbound ? units : -units;
+    final entry = HospitalStockMovementLog(
+      id: 'mov-${now.microsecondsSinceEpoch}',
+      timestamp: now,
+      doctorName:
+          doctorName.trim().isEmpty ? 'Dr. Yetkili Hekim' : doctorName.trim(),
+      bloodGroup: bloodGroup,
+      type: type,
+      units: units,
+      dinBarcode: cleanDin,
+      justification: justification,
+      expiryDate: expiryDate,
+      inboundSource: inboundSource,
+      outboundReason: outboundReason,
+      patientProtocolNo: patientProtocolNo?.trim().toUpperCase(),
+      targetHospital: targetHospital?.trim(),
+      disposalNote: disposalNote?.trim(),
+    );
+
     state = state.copyWith(
       stocks: [
         for (final s in state.stocks)
@@ -313,7 +453,9 @@ class HospitalPortalNotifier extends StateNotifier<HospitalPortalState> {
           else
             s,
       ],
+      stockMovements: [entry, ...state.stockMovements],
     );
+    return entry;
   }
 
   /// 5070 Sayılı Kanun kapsamında hekim e-İmza damgası uygular.
@@ -343,6 +485,55 @@ class HospitalPortalNotifier extends StateNotifier<HospitalPortalState> {
       ],
     );
     return stamp;
+  }
+
+  /// Hasta başı çift barkod doğrulaması başarılı olduğunda istemi işaretler.
+  void markBedsideVerified(String orderId, {DateTime? now}) {
+    final verifiedAt = now ?? DateTime.now();
+    state = state.copyWith(
+      orders: [
+        for (final o in state.orders)
+          if (o.id == orderId)
+            o.copyWith(bedsideVerified: true, bedsideVerifiedAt: verifiedAt)
+          else
+            o,
+      ],
+    );
+  }
+
+  /// Transfüzyonu başlatır (yalnızca Hazır + Hasta Başı Doğrulandı + e-İmzalı istemlerde).
+  bool startTransfusion(String orderId, {DateTime? now}) {
+    final target = state.orders.where((o) => o.id == orderId).firstOrNull;
+    if (target == null || !target.canStartTransfusion) return false;
+    final startedAt = now ?? DateTime.now();
+    state = state.copyWith(
+      orders: [
+        for (final o in state.orders)
+          if (o.id == orderId)
+            o.copyWith(
+              transfusionStarted: true,
+              transfusionStartedAt: startedAt,
+            )
+          else
+            o,
+      ],
+    );
+    return true;
+  }
+
+  /// İstem için bildirilen hemovijilans reaksiyonunu hastanın geçmiş reaksiyonlarına ekler.
+  void recordOrderReaction(String orderId, String reactionLabel) {
+    final clean = reactionLabel.trim();
+    if (clean.isEmpty) return;
+    state = state.copyWith(
+      orders: [
+        for (final o in state.orders)
+          if (o.id == orderId)
+            o.copyWith(pastReactions: [clean, ...o.pastReactions])
+          else
+            o,
+      ],
+    );
   }
 
   /// Fire riski taşıyan bir ünite için acil transfer / takas teklifi oluşturur.

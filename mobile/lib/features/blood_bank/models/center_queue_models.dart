@@ -24,6 +24,8 @@ class BloodCenterQueueStatus {
     required this.crowdLevel,
     required this.peopleAhead,
     required this.estimatedWaitMinutes,
+    this.address = '',
+    this.phone = '',
   });
 
   final String centerId;
@@ -34,6 +36,8 @@ class BloodCenterQueueStatus {
   final CenterCrowdLevel crowdLevel;
   final int peopleAhead;
   final int estimatedWaitMinutes;
+  final String address;
+  final String phone;
 
   BloodCenterQueueStatus copyWith({
     CenterCrowdLevel? crowdLevel,
@@ -49,6 +53,8 @@ class BloodCenterQueueStatus {
       crowdLevel: crowdLevel ?? this.crowdLevel,
       peopleAhead: peopleAhead ?? this.peopleAhead,
       estimatedWaitMinutes: estimatedWaitMinutes ?? this.estimatedWaitMinutes,
+      address: address,
+      phone: phone,
     );
   }
 }

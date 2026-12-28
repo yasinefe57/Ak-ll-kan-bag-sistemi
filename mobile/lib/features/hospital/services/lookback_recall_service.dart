@@ -4,7 +4,9 @@ import '../../../core/security/privacy_masker.dart';
 import '../models/lookback_recall_models.dart';
 
 class LookbackRecallNotifier extends StateNotifier<List<LookbackDonorCase>> {
-  LookbackRecallNotifier() : super(_buildInitialCases());
+  LookbackRecallNotifier([this._ref]) : super(_buildInitialCases());
+
+  final Ref? _ref;
 
   static List<LookbackDonorCase> _buildInitialCases() {
     final now = DateTime.now();
@@ -206,9 +208,79 @@ class LookbackRecallNotifier extends StateNotifier<List<LookbackDonorCase>> {
     ];
     return updated;
   }
+  /// Donörü geçici veya kalıcı olarak bağıştan men eder (Deferral).
+  /// `quarantineAllUnits` seçiliyse stokta/transferde bekleyen tüm üniteleri de
+  /// tek tıkla karantinaya alır ve Donör Portalı senkronizasyonunu tetikler.
+  DonorDeferralActionResult? deferDonor({
+    required String caseId,
+    required DonorDeferralType type,
+    required String reason,
+    required String actorName,
+    int temporaryMonths = 6,
+    bool quarantineAllUnits = true,
+  }) {
+    final targetCase = state.where((c) => c.caseId == caseId).firstOrNull;
+    if (targetCase == null) return null;
+
+    final now = DateTime.now();
+    final until = type == DonorDeferralType.temporary
+        ? DateTime(now.year, now.month + temporaryMonths, now.day)
+        : null;
+
+    final record = DonorDeferralRecord(
+      caseId: caseId,
+      donorMaskedCode: targetCase.donorMaskedCode,
+      donorMaskedName: targetCase.donorMaskedName,
+      type: type,
+      reason: reason.trim().isEmpty ? targetCase.riskType.label : reason.trim(),
+      deferredAt: now,
+      deferredByMasked: PrivacyMasker.maskName(actorName),
+      deferredUntil: until,
+    );
+
+    var quarantinedUnits = 0;
+    state = [
+      for (final c in state)
+        if (c.caseId == caseId)
+          c.copyWith(
+            donorDeferral: record,
+            components: quarantineAllUnits
+                ? [
+                    for (final comp in c.components)
+                      if (comp.status == ComponentTraceStatus.inStock ||
+                          comp.status == ComponentTraceStatus.transferred)
+                        () {
+                          quarantinedUnits++;
+                          return comp.copyWith(
+                            status: ComponentTraceStatus.quarantined,
+                          );
+                        }()
+                      else
+                        comp,
+                  ]
+                : c.components,
+          )
+        else
+          c,
+    ];
+
+    // Portallar arası senkronizasyon: aktif donör portalı profiline yansıt
+    _ref?.read(activeDonorDeferralProvider.notifier).state = record;
+
+    return DonorDeferralActionResult(
+      record: record,
+      quarantinedUnitsCount: quarantinedUnits,
+    );
+  }
 }
+
+/// Portallar arası senkronize aktif donör karantina / bağış engeli durumu.
+/// Lookback ekranından donör askıya alındığında Donör Portalı, Acil Talepler ve
+/// Randevu akışı anlık olarak kilitlenir.
+final activeDonorDeferralProvider =
+    StateProvider<DonorDeferralRecord?>((ref) => null);
 
 final lookbackRecallProvider =
     StateNotifierProvider<LookbackRecallNotifier, List<LookbackDonorCase>>(
-  (ref) => LookbackRecallNotifier(),
+  (ref) => LookbackRecallNotifier(ref),
 );

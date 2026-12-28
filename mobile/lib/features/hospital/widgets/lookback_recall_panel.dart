@@ -134,6 +134,229 @@ class _LookbackRecallPanelState extends ConsumerState<LookbackRecallPanel> {
     return verified == true;
   }
 
+  Future<void> _openDonorDeferralModal(LookbackDonorCase selectedCase) async {
+    final isPermanentDefault = selectedCase.riskType == LookbackRiskType.hbv ||
+        selectedCase.riskType == LookbackRiskType.hcv ||
+        selectedCase.riskType == LookbackRiskType.hiv;
+    var deferralType = isPermanentDefault
+        ? DonorDeferralType.permanent
+        : DonorDeferralType.temporary;
+    var temporaryMonths = 6;
+    var quarantineAllUnits = true;
+    final reasonCtrl = TextEditingController(text: selectedCase.riskType.label);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final previewUntil = DateTime(
+            DateTime.now().year,
+            DateTime.now().month + temporaryMonths,
+            DateTime.now().day,
+          );
+          final untilStr =
+              '${previewUntil.day.toString().padLeft(2, '0')}.${previewUntil.month.toString().padLeft(2, '0')}.${previewUntil.year}';
+
+          return AlertDialog(
+            key: const Key('donor_deferral_modal'),
+            title: const Row(
+              children: [
+                Icon(Icons.person_off_outlined, color: AppTheme.primaryRed),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Donörü Askıya Al / Bağış Engelle',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${selectedCase.donorMaskedName} (${selectedCase.donorMaskedCode}) • ${selectedCase.bloodGroup}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: AppTheme.darkNavy,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Bağış Engeli Türü',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.darkNavy,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  RadioListTile<DonorDeferralType>(
+                    key: const Key('deferral_type_temporary'),
+                    value: DonorDeferralType.temporary,
+                    groupValue: deferralType,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Geçici Red (Süreli Karantina)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Belirli süre sonunda yeniden değerlendirme ile açılır.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => deferralType = v);
+                    },
+                  ),
+                  if (deferralType == DonorDeferralType.temporary) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final m in const [3, 6, 12])
+                          ChoiceChip(
+                            key: Key('deferral_months_$m'),
+                            label: Text(m == 12 ? '1 Yıl' : '$m Ay'),
+                            selected: temporaryMonths == m,
+                            selectedColor: AppTheme.primaryRed,
+                            labelStyle: TextStyle(
+                              color: temporaryMonths == m
+                                  ? Colors.white
+                                  : AppTheme.darkNavy,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                            onSelected: (_) =>
+                                setDialogState(() => temporaryMonths = m),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Karantina Bitiş Tarihi: $untilStr',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primaryRedDark,
+                      ),
+                    ),
+                  ],
+                  RadioListTile<DonorDeferralType>(
+                    key: const Key('deferral_type_permanent'),
+                    value: DonorDeferralType.permanent,
+                    groupValue: deferralType,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Kalıcı Red (Süresiz Bağış Engeli)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Hepatit B/C, HIV vb. durumlar için süresiz ulusal engel.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => deferralType = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('deferral_reason_field'),
+                    controller: reasonCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tıbbi Gerekçe',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    key: const Key('deferral_quarantine_all_checkbox'),
+                    value: quarantineAllUnits,
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: AppTheme.primaryRed,
+                    title: const Text(
+                      'Stoktaki Tüm İlgili Üniteleri de Karantinaya Al',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onChanged: (v) =>
+                        setDialogState(() => quarantineAllUnits = v ?? true),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Vazgeç'),
+              ),
+              ElevatedButton.icon(
+                key: const Key('confirm_donor_deferral_btn'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryRedDark,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                icon: const Icon(Icons.block_outlined, size: 17),
+                label: const Text('Engeli Onayla'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmed != true || !mounted) {
+      reasonCtrl.dispose();
+      return;
+    }
+
+    final res = ref.read(lookbackRecallProvider.notifier).deferDonor(
+          caseId: selectedCase.caseId,
+          type: deferralType,
+          reason: reasonCtrl.text,
+          actorName: widget.actorName,
+          temporaryMonths: temporaryMonths,
+          quarantineAllUnits: quarantineAllUnits,
+        );
+    reasonCtrl.dispose();
+
+    if (res == null || !mounted) return;
+
+    ref.read(auditLogProvider.notifier).record(
+          action: AuditAction.lookbackRecallInitiated,
+          actorName: widget.actorName,
+          actorRole: widget.actorRole,
+          targetId: selectedCase.donorMaskedCode,
+          detail:
+              'Donör bağış engeli uygulandı (${res.record.type.label} • Bitiş: ${res.record.formattedUntil}) • ${res.quarantinedUnitsCount} ünite karantinaya alındı • Donör Portalı senkronize edildi.',
+        );
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppTheme.primaryRedDark,
+        content: Text(
+          '${selectedCase.donorMaskedCode} "Karantinalı / Bağış Engelli" statüsüne alındı (${res.record.formattedUntil}). ${res.quarantinedUnitsCount} ünite karantinada; Donör Portalı bağış aksiyonları kilitlendi.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _handleRecall(LookbackDonorCase selectedCase) async {
     final stepUpOk = await _ensureZeroTrustStepUp();
     if (!stepUpOk || !mounted) return;
@@ -364,6 +587,73 @@ class _LookbackRecallPanelState extends ConsumerState<LookbackRecallPanel> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    if (selectedCase.isDonorDeferred)
+                      Container(
+                        key: Key('donor_deferred_badge_${selectedCase.caseId}'),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppTheme.primaryRedDark),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.block_rounded,
+                              size: 18,
+                              color: AppTheme.primaryRedDark,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Karantinalı / Bağış Engelli',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppTheme.primaryRedDark,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${selectedCase.donorDeferral!.type.label} • Bitiş: ${selectedCase.donorDeferral!.formattedUntil} • Gerekçe: ${selectedCase.donorDeferral!.reason} (Donör Portalı kilitli)',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppTheme.darkNavy,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          key: const Key('lookback_defer_donor_btn'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.primaryRedDark,
+                            side: const BorderSide(
+                              color: AppTheme.primaryRedDark,
+                            ),
+                            minimumSize: const Size(48, 44),
+                          ),
+                          onPressed: () => _openDonorDeferralModal(selectedCase),
+                          icon: const Icon(Icons.person_off_outlined, size: 17),
+                          label: const Text(
+                            'Donörü Askıya Al / Bağış Engelle',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),

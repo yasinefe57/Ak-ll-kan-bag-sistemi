@@ -69,7 +69,7 @@ class RegionalLabStatus {
   final int pendingSamples;
   final int estimatedWaitMinutes;
 
-  bool get isBottleneck => loadPercent >= 85;
+  bool get isBottleneck => loadPercent >= 80;
 
   RegionalLabStatus copyWith({
     int? loadPercent,

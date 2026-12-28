@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../models/logistics_models.dart';
+import '../providers/system_health_provider.dart';
 
 /// Canlı Acil Transfer Takibi (Harita rota çizgisi, ETA & Kutu İçi Sıcaklık).
-class LiveTransferTrackerCard extends StatelessWidget {
+class LiveTransferTrackerCard extends ConsumerWidget {
   const LiveTransferTrackerCard({
     super.key,
     this.compact = false,
@@ -57,8 +59,9 @@ class LiveTransferTrackerCard extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final primary = activeTransfers.first;
+    final iotOutage = ref.watch(isIotColdChainOutageProvider);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -77,6 +80,38 @@ class LiveTransferTrackerCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (iotOutage) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const Key('iot_outage_manual_coldchain_banner'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.primaryRed),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.sensors_off_outlined,
+                      size: 18,
+                      color: AppTheme.primaryRedDark,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'IoT sıcaklık verisi alınamıyor — Manuel soğuk zincir kontrolü gerekli',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.primaryRedDark,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             if (!compact) ...[
               ClipRRect(
@@ -161,19 +196,25 @@ class LiveTransferTrackerCard extends StatelessWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: t.isTempSafe
-                                ? const Color(0xFFECFDF5)
-                                : const Color(0xFFFEF2F2),
+                            color: iotOutage
+                                ? const Color(0xFFFEF2F2)
+                                : (t.isTempSafe
+                                    ? const Color(0xFFECFDF5)
+                                    : const Color(0xFFFEF2F2)),
                             borderRadius: BorderRadius.circular(99),
                           ),
                           child: Text(
-                            '+${t.boxTempC.toStringAsFixed(1)} °C',
+                            iotOutage
+                                ? 'Manuel Kontrol'
+                                : '+${t.boxTempC.toStringAsFixed(1)} °C',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: t.isTempSafe
-                                  ? AppTheme.successGreen
-                                  : AppTheme.primaryRedDark,
+                              color: iotOutage
+                                  ? AppTheme.primaryRedDark
+                                  : (t.isTempSafe
+                                      ? AppTheme.successGreen
+                                      : AppTheme.primaryRedDark),
                             ),
                           ),
                         ),
