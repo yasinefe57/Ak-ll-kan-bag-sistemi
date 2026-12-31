@@ -393,6 +393,22 @@ class _HomePageState extends ConsumerState<HomePage> {
             activeItem.icon == Icons.emergency_outlined);
 
     return Scaffold(
+      drawer: (wide || liteEnabled)
+          ? null
+          : Drawer(
+              width: 276,
+              backgroundColor: const Color(0xFF26050C),
+              child: SafeArea(
+                child: _sidebar(
+                  items,
+                  safeIndex,
+                  pending,
+                  role,
+                  l10n,
+                  closeDrawerOnTap: true,
+                ),
+              ),
+            ),
       body: SafeArea(
         child: Row(
           children: [
@@ -481,8 +497,98 @@ class _HomePageState extends ConsumerState<HomePage> {
     required bool liteEnabled,
   }) {
     final isDonorHome = !role.isInstitutional && safeIndex == 0;
+    if (!wide) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                if (!liteEnabled)
+                  Builder(
+                    builder: (ctx) => IconButton(
+                      key: const Key('mobile_drawer_menu_button'),
+                      tooltip: 'Tüm Modüller Menüsü',
+                      onPressed: () => Scaffold.of(ctx).openDrawer(),
+                      icon: const Icon(
+                        Icons.menu_rounded,
+                        color: AppTheme.darkNavy,
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Text(
+                    items[safeIndex].title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.darkNavy,
+                    ),
+                  ),
+                ),
+                if (AppSecurityConfig.isDemoModeEnabled)
+                  _roleSwitcherMenu(
+                    wide: false,
+                    role: role,
+                  ),
+                if (notifIndex >= 0)
+                  IconButton(
+                    tooltip: 'Bildirimler',
+                    onPressed: () => _go(notifIndex),
+                    icon: Badge(
+                      isLabelVisible: pending > 0,
+                      label: Text('$pending'),
+                      child: const Icon(Icons.notifications_outlined),
+                    ),
+                  ),
+                _userPopupMenu(
+                  wide: false,
+                  name: name,
+                  items: items,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                if (isDonorHome)
+                  Expanded(
+                    child: TextFormField(
+                      initialValue: _query,
+                      onChanged: (v) => setState(
+                        () => _query = InputSanitizer.sanitizeSearchQuery(v),
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        hintText: l10n.t('search_center_hint'),
+                      ),
+                    ),
+                  )
+                else
+                  const Spacer(),
+                const SizedBox(width: 6),
+                _liteModeToggle(liteEnabled),
+                const SizedBox(width: 6),
+                _languageToggle(l10n),
+                const SizedBox(width: 2),
+                _accessibilityMenu(l10n, a11y),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
-      padding: EdgeInsets.fromLTRB(wide ? 24 : 14, 12, wide ? 24 : 14, 10),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 10),
       child: Row(
         children: [
           Expanded(
@@ -515,185 +621,14 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
           ),
           const SizedBox(width: 6),
-          // Tek Tıkla Lite / Düşük Veri Modu Geçişi
-          InkWell(
-            key: const Key('header_lite_mode_toggle'),
-            borderRadius: BorderRadius.circular(999),
-            onTap: () {
-              if (liteEnabled) {
-                syncOfflineQueueWithToast(context, ref);
-              }
-              ref.read(liteModeProvider.notifier).toggle();
-            },
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 36),
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-              decoration: BoxDecoration(
-                color: liteEnabled ? AppTheme.primaryRed : Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: liteEnabled ? AppTheme.primaryRed : AppTheme.borderLight,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.bolt_rounded,
-                    size: 15,
-                    color: liteEnabled ? Colors.white : AppTheme.darkNavy,
-                  ),
-                  const SizedBox(width: 3),
-                  Text(
-                    'Lite',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: liteEnabled ? Colors.white : AppTheme.darkNavy,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          _liteModeToggle(liteEnabled),
           const SizedBox(width: 6),
-          // Tek Dokunuş TR / EN Dil Değiştirici
-          InkWell(
-            key: const Key('header_language_toggle'),
-            borderRadius: BorderRadius.circular(999),
-            onTap: () => ref.read(localeProvider.notifier).toggleLanguage(),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 36),
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppTheme.borderLight),
-              ),
-              child: Text(
-                l10n.language.code,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.darkNavy,
-                ),
-              ),
-            ),
-          ),
+          _languageToggle(l10n),
           const SizedBox(width: 4),
-          // Hızlı WCAG Erişilebilirlik Menüsü
-          PopupMenuButton<String>(
-            key: const Key('header_accessibility_button'),
-            tooltip: l10n.t('accessibility_title'),
-            onSelected: (val) {
-              if (val == 'hc') {
-                ref.read(accessibilityProvider.notifier).toggleHighContrast();
-              } else {
-                ref
-                    .read(accessibilityProvider.notifier)
-                    .setTextScale(TextScaleOption.fromName(val));
-              }
-            },
-            itemBuilder: (_) => [
-              CheckedPopupMenuItem<String>(
-                value: 'hc',
-                checked: a11y.highContrast,
-                child: Text(l10n.t('high_contrast')),
-              ),
-              const PopupMenuDivider(),
-              for (final opt in TextScaleOption.values)
-                CheckedPopupMenuItem<String>(
-                  value: opt.name,
-                  checked: a11y.textScale == opt,
-                  child: Text(
-                    '${l10n.t('text_size')}: ${l10n.isEnglish ? opt.labelEn : opt.labelTr}',
-                  ),
-                ),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Icon(
-                Icons.accessibility_new_rounded,
-                color: a11y.highContrast ? AppTheme.primaryRed : AppTheme.darkNavy,
-              ),
-            ),
-          ),
+          _accessibilityMenu(l10n, a11y),
           const SizedBox(width: 4),
           if (AppSecurityConfig.isDemoModeEnabled)
-            // Demo Rol Seçici (yalnızca geliştirme/demo modunda görünür)
-            PopupMenuButton<AuthRole>(
-              key: const Key('header_role_switcher'),
-              tooltip: 'Demo Rol Değiştir',
-              onSelected: (nextRole) {
-                setState(() => _selectedIndex = 0);
-                ref.read(authProvider.notifier).switchDemoRole(nextRole);
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: AuthRole.donor,
-                  child: Row(
-                    children: [
-                      Icon(Icons.volunteer_activism_outlined,
-                          size: 18, color: AppTheme.primaryRed),
-                      SizedBox(width: 8),
-                      Text('Bağışçı / Vatandaş'),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: AuthRole.hospital,
-                  child: Row(
-                    children: [
-                      Icon(Icons.local_hospital_outlined,
-                          size: 18, color: AppTheme.primaryRed),
-                      SizedBox(width: 8),
-                      Text('Hastane / Hekim Portalı'),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: AuthRole.admin,
-                  child: Row(
-                    children: [
-                      Icon(Icons.hub_outlined,
-                          size: 18, color: AppTheme.primaryRed),
-                      SizedBox(width: 8),
-                      Text('Bakanlık / Ulusal Komuta'),
-                    ],
-                  ),
-                ),
-              ],
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFDECEE),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: const Color(0xFFF5B7BF)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.swap_horiz_rounded,
-                      size: 16,
-                      color: AppTheme.primaryRed,
-                    ),
-                    if (wide) ...[
-                      const SizedBox(width: 5),
-                      Text(
-                        role.label,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.primaryRed,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+            _roleSwitcherMenu(wide: true, role: role),
           if (notifIndex >= 0)
             IconButton(
               tooltip: 'Bildirimler',
@@ -704,62 +639,254 @@ class _HomePageState extends ConsumerState<HomePage> {
                 child: const Icon(Icons.notifications_outlined),
               ),
             ),
-          PopupMenuButton<int>(
-            tooltip: 'Kullanıcı menüsü',
-            onSelected: (value) {
-              if (value == -1) {
-                ref.read(authProvider.notifier).logout();
-              } else {
-                _go(value);
-              }
-            },
-            itemBuilder: (_) => [
-              for (var i = 5; i < items.length; i++)
-                PopupMenuItem(value: i, child: Text(items[i].title)),
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: -1,
-                child: Row(
-                  children: [
-                    Icon(Icons.logout, size: 18, color: AppTheme.primaryRed),
-                    SizedBox(width: 8),
-                    Text(
-                      'Çıkış Yap',
-                      style: TextStyle(
-                        color: AppTheme.primaryRed,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+          _userPopupMenu(wide: true, name: name, items: items),
+        ],
+      ),
+    );
+  }
+
+  Widget _liteModeToggle(bool liteEnabled) {
+    return InkWell(
+      key: const Key('header_lite_mode_toggle'),
+      borderRadius: BorderRadius.circular(999),
+      onTap: () {
+        if (liteEnabled) {
+          syncOfflineQueueWithToast(context, ref);
+        }
+        ref.read(liteModeProvider.notifier).toggle();
+      },
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        decoration: BoxDecoration(
+          color: liteEnabled ? AppTheme.primaryRed : Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: liteEnabled ? AppTheme.primaryRed : AppTheme.borderLight,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.bolt_rounded,
+              size: 15,
+              color: liteEnabled ? Colors.white : AppTheme.darkNavy,
+            ),
+            const SizedBox(width: 3),
+            Text(
+              'Lite',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: liteEnabled ? Colors.white : AppTheme.darkNavy,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _languageToggle(AppLocalizations l10n) {
+    return InkWell(
+      key: const Key('header_language_toggle'),
+      borderRadius: BorderRadius.circular(999),
+      onTap: () => ref.read(localeProvider.notifier).toggleLanguage(),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: AppTheme.borderLight),
+        ),
+        child: Text(
+          l10n.language.code,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: AppTheme.darkNavy,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _accessibilityMenu(AppLocalizations l10n, AccessibilitySettings a11y) {
+    return PopupMenuButton<String>(
+      key: const Key('header_accessibility_button'),
+      tooltip: l10n.t('accessibility_title'),
+      onSelected: (val) {
+        if (val == 'hc') {
+          ref.read(accessibilityProvider.notifier).toggleHighContrast();
+        } else {
+          ref
+              .read(accessibilityProvider.notifier)
+              .setTextScale(TextScaleOption.fromName(val));
+        }
+      },
+      itemBuilder: (_) => [
+        CheckedPopupMenuItem<String>(
+          value: 'hc',
+          checked: a11y.highContrast,
+          child: Text(l10n.t('high_contrast')),
+        ),
+        const PopupMenuDivider(),
+        for (final opt in TextScaleOption.values)
+          CheckedPopupMenuItem<String>(
+            value: opt.name,
+            checked: a11y.textScale == opt,
+            child: Text(
+              '${l10n.t('text_size')}: ${l10n.isEnglish ? opt.labelEn : opt.labelTr}',
+            ),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Icon(
+          Icons.accessibility_new_rounded,
+          color: a11y.highContrast ? AppTheme.primaryRed : AppTheme.darkNavy,
+        ),
+      ),
+    );
+  }
+
+  Widget _roleSwitcherMenu({
+    required bool wide,
+    required AuthRole role,
+  }) {
+    return PopupMenuButton<AuthRole>(
+      key: const Key('header_role_switcher'),
+      tooltip: 'Demo Rol Değiştir',
+      onSelected: (nextRole) {
+        setState(() => _selectedIndex = 0);
+        ref.read(authProvider.notifier).switchDemoRole(nextRole);
+      },
+      itemBuilder: (_) => const [
+        PopupMenuItem(
+          value: AuthRole.donor,
+          child: Row(
+            children: [
+              Icon(Icons.volunteer_activism_outlined,
+                  size: 18, color: AppTheme.primaryRed),
+              SizedBox(width: 8),
+              Text('Bağışçı / Vatandaş'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: AuthRole.hospital,
+          child: Row(
+            children: [
+              Icon(Icons.local_hospital_outlined,
+                  size: 18, color: AppTheme.primaryRed),
+              SizedBox(width: 8),
+              Text('Hastane / Hekim Portalı'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: AuthRole.admin,
+          child: Row(
+            children: [
+              Icon(Icons.hub_outlined, size: 18, color: AppTheme.primaryRed),
+              SizedBox(width: 8),
+              Text('Bakanlık / Ulusal Komuta'),
+            ],
+          ),
+        ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFDECEE),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0xFFF5B7BF)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.swap_horiz_rounded,
+              size: 16,
+              color: AppTheme.primaryRed,
+            ),
+            if (wide) ...[
+              const SizedBox(width: 5),
+              Text(
+                role.label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.primaryRed,
                 ),
               ),
             ],
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    backgroundColor: Color(0xFF4A0B16),
-                    child: Icon(Icons.person, color: Colors.white),
-                  ),
-                  if (wide && name != null) ...[
-                    const SizedBox(width: 10),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 180),
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    const Icon(Icons.expand_more),
-                  ],
-                ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _userPopupMenu({
+    required bool wide,
+    required String? name,
+    required List<_NavItem> items,
+  }) {
+    return PopupMenuButton<int>(
+      tooltip: 'Kullanıcı menüsü',
+      onSelected: (value) {
+        if (value == -1) {
+          ref.read(authProvider.notifier).logout();
+        } else {
+          _go(value);
+        }
+      },
+      itemBuilder: (_) => [
+        for (var i = 5; i < items.length; i++)
+          PopupMenuItem(value: i, child: Text(items[i].title)),
+        const PopupMenuDivider(),
+        const PopupMenuItem(
+          value: -1,
+          child: Row(
+            children: [
+              Icon(Icons.logout, size: 18, color: AppTheme.primaryRed),
+              SizedBox(width: 8),
+              Text(
+                'Çıkış Yap',
+                style: TextStyle(
+                  color: AppTheme.primaryRed,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Row(
+          children: [
+            const CircleAvatar(
+              backgroundColor: Color(0xFF4A0B16),
+              child: Icon(Icons.person, color: Colors.white),
+            ),
+            if (wide && name != null) ...[
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const Icon(Icons.expand_more),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -769,10 +896,11 @@ class _HomePageState extends ConsumerState<HomePage> {
     int safeIndex,
     int pending,
     AuthRole role,
-    AppLocalizations l10n,
-  ) {
+    AppLocalizations l10n, {
+    bool closeDrawerOnTap = false,
+  }) {
     return Container(
-      width: 242,
+      width: closeDrawerOnTap ? double.infinity : 242,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -848,7 +976,12 @@ class _HomePageState extends ConsumerState<HomePage> {
                       trailing: items[i].isNotification && pending > 0
                           ? Badge(label: Text('$pending'))
                           : null,
-                      onTap: () => _go(i),
+                      onTap: () {
+                        if (closeDrawerOnTap) {
+                          Navigator.of(context).pop();
+                        }
+                        _go(i);
+                      },
                     ),
                   ),
                 ),
@@ -871,7 +1004,12 @@ class _HomePageState extends ConsumerState<HomePage> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    onTap: () => ref.read(authProvider.notifier).logout(),
+                    onTap: () {
+                      if (closeDrawerOnTap) {
+                        Navigator.of(context).pop();
+                      }
+                      ref.read(authProvider.notifier).logout();
+                    },
                   ),
                 ),
               ),
